@@ -77,13 +77,20 @@ async function deviceIdentity() {
   return { ...store.device, privateKey: await importPrivateKey(store.device.jwk) };
 }
 
-function deviceName() {
+async function deviceName() {
+  // Chrome hides the model in the user agent ("Android 10; K"); ask for it explicitly.
+  try {
+    const hints = await navigator.userAgentData?.getHighEntropyValues?.(['model']);
+    if (hints?.model) return hints.model;
+  } catch {
+    // Not available: fall back to the user agent.
+  }
   const ua = navigator.userAgent;
   if (/iPhone/.test(ua)) return 'iPhone';
   if (/iPad/.test(ua)) return 'iPad';
   const android = /Android[^;]*;\s*([^;)]+)/.exec(ua);
-  if (android) return android[1].trim();
-  return 'Phone';
+  if (android && android[1].trim().length > 1) return android[1].trim();
+  return /Android/.test(ua) ? 'Android phone' : 'Phone';
 }
 
 // ---------- State ----------
@@ -219,8 +226,17 @@ class Connection {
             break;
           }
         }
-        if (!ui.session) render();
-        else renderComposer();
+        if (!ui.session) {
+          render();
+        } else {
+          // The title of a new session arrives once Claude has written to it.
+          const open = ui.session.room === this.host.room && ui.session.hostId === hostId && body.sessions?.find((x) => x.id === ui.session.sessionId);
+          if (open && open.title !== ui.session.title) {
+            ui.session.title = open.title;
+            $('title').textContent = open.title;
+          }
+          renderComposer();
+        }
         break;
       case 'entries':
         if (ui.session && ui.session.room === this.host.room && ui.session.sessionId === body.sessionId) {
@@ -304,7 +320,7 @@ class Connection {
     this.ws?.send(
       JSON.stringify({
         t: 'send',
-        data: { type: 'pair', deviceId: this.device.id, pk: this.device.pk, name: deviceName(), proof },
+        data: { type: 'pair', deviceId: this.device.id, pk: this.device.pk, name: await deviceName(), proof },
       }),
     );
   }
