@@ -144,7 +144,7 @@ class Connection {
       }
       this.onFrame(frame).catch((err) => console.warn(err));
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
       this.windows.clear();
@@ -152,6 +152,10 @@ class Connection {
       renderApprovals();
       this.setStatus('offline');
       render();
+      // 4000: this phone connected again from another window (say, a browser tab next to the
+      // installed app). Retrying would knock that one off in turn, forever. Stay quiet until
+      // this window is shown again: visibilitychange reconnects it then.
+      if (ev.code === 4000) return;
       if (!this.closed) {
         this.retryTimer = setTimeout(() => this.connect(), this.backoff);
         this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
