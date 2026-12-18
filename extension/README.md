@@ -1,4 +1,4 @@
-# Claude Remote
+# Remote for Claude Code
 
 > Unofficial community extension, not made or endorsed by Anthropic. Previously named "Sound Notifier for Claude Code".
 

@@ -1,6 +1,6 @@
-# Claude Remote
+# Remote for Claude Code
 
-Monorepo for [Claude Remote](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier), a VS Code extension to follow, approve and drive Claude Code from your phone, plus sound notifications. Unofficial community project, not made or endorsed by Anthropic.
+Monorepo for [Remote for Claude Code](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier), a VS Code extension to follow, approve and drive Claude Code from your phone, plus sound notifications. Unofficial community project, not made or endorsed by Anthropic.
 
 | Folder | What it is |
 | --- | --- |

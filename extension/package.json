@@ -1,6 +1,6 @@
 {
   "name": "vscode-claude-sound-notifier",
-  "displayName": "Claude Remote",
+  "displayName": "Remote for Claude Code",
   "description": "Follow, approve and drive your Claude Code sessions from your phone, and hear a sound when Claude needs you. Unofficial community extension.",
   "version": "0.3.0",
   "publisher": "masdeveloper",
@@ -73,7 +73,7 @@
       }
     ],
     "configuration": {
-      "title": "Claude Remote",
+      "title": "Remote for Claude Code",
       "properties": {
         "claudeSoundNotifier.enabled": {
           "type": "boolean",
