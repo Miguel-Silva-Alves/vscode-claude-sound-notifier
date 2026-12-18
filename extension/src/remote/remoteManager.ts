@@ -28,6 +28,8 @@ export class RemoteManager implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
   private flagTimer?: NodeJS.Timeout;
   private agents?: AgentSessions;
+  /** Sessions whose "continued from your phone" notice was already shown. */
+  private readonly warnedSessions = new Set<string>();
 
   constructor(
     private readonly getScope: () => string,
@@ -143,14 +145,51 @@ export class RemoteManager implements vscode.Disposable {
           return exe;
         },
         approve: (sessionId, cwd, toolName, input, signal) => this.approveFromPhone(sessionId, cwd, toolName, input, signal),
-        onState: (sessionId, state, error) => {
+        onState: (sessionId, state, previous, session, error) => {
           this.log(`Phone session ${sessionId.slice(0, 8)}: ${state}${error ? ` (${error})` : ''}`);
           this.client?.broadcastLive(sessionId, state, error);
+          if (state === 'running' && previous === 'starting' && session.resumed) {
+            this.tellPanelIsStale(sessionId);
+          }
+          // Hooks do not run in SDK sessions, so no Stop event comes: report the end of the turn here.
+          // Always push: whoever is driving this session is away from the computer.
+          if (state === 'idle' && (previous === 'running' || previous === 'requires_action')) {
+            this.client?.notify({ type: 'event', kind: 'done', sessionId, project: path.basename(session.cwd) || 'Claude' }, true);
+          }
         },
         log: (m) => this.log(m),
       });
     }
     return this.agents;
+  }
+
+  /**
+   * The phone runs its own Claude process on the session; a VS Code tab already showing that session
+   * does not reload its transcript, and typing there would fork the conversation. Say so, once per session.
+   */
+  private tellPanelIsStale(sessionId: string): void {
+    if (this.warnedSessions.has(sessionId)) {
+      return;
+    }
+    this.warnedSessions.add(sessionId);
+    const open = 'Open session';
+    void vscode.window
+      .showInformationMessage(
+        'Claude Remote: a session is being continued from your phone. If its tab is open here, it will not show the new messages: close the tab and open the session again, and do not type in it meanwhile.',
+        open,
+      )
+      .then(async (choice) => {
+        if (choice !== open) {
+          return;
+        }
+        try {
+          // Not a documented API of the Claude Code extension: it opens (or reveals) a session by id.
+          await vscode.commands.executeCommand('claude-vscode.editor.open', sessionId);
+        } catch (err) {
+          this.log(`Could not open the session in Claude Code: ${(err as Error).message}`);
+          void vscode.window.showWarningMessage('Could not open the session: use Session History in the Claude Code panel.');
+        }
+      });
   }
 
   private async approveFromPhone(

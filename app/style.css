@@ -106,8 +106,17 @@ pre {
 .toast.error { border-left-color: var(--err); }
 .toast.clickable { cursor: pointer; }
 
-#approvals { display: flex; flex-direction: column; gap: 10px; padding: 0 12px; }
-#approvals:not(:empty) { padding-top: 10px; }
+/* Pinned to the bottom of the screen: a request must be seen even while scrolled deep in a session. */
+#approvals {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  display: flex; flex-direction: column; gap: 10px;
+  max-height: 75vh; overflow-y: auto;
+}
+#approvals:not(:empty) {
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  background: rgba(20, 20, 20, 0.97); border-top: 1px solid var(--warn);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
+}
 .approval { background: var(--panel); border: 1px solid var(--warn); border-radius: 12px; padding: 12px; }
 .a-head { display: flex; justify-content: space-between; gap: 8px; }
 .approval pre { max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }

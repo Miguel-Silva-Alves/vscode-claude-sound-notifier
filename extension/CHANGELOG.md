@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+- Sessions continued from the phone now send a "Claude finished" notification. They run without Claude Code's hooks, so none was sent before.
+- VS Code now says when the phone continues a session, because a tab already showing that session does not update. It offers to open the session.
+- Phone app: approval requests are pinned to the bottom of the screen. Before, they appeared above a long session, out of view.
+- Phone app: it disconnects a few seconds after going to the background, so the computer knows to send a push notification right away.
+- Phone app: an app window and a browser tab of the same phone no longer knock each other offline every few seconds.
+
 ## 0.3.0
 
 - Renamed to **Remote for Claude Code** (an unofficial community extension). The extension id and all `claudeSoundNotifier.*` settings are unchanged, so existing installs update in place.

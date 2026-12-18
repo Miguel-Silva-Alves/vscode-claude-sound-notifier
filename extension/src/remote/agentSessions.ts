@@ -13,7 +13,8 @@ export interface AgentSessionsOptions {
   executable: () => string | undefined;
   /** Asks the phone; resolves with Claude's permission result. */
   approve: (sessionId: string | undefined, cwd: string, toolName: string, input: Record<string, unknown>, signal: AbortSignal) => Promise<PermissionResult>;
-  onState: (sessionId: string, state: LiveState, error?: string) => void;
+  /** `previous` is the state before this change; `resumed` is false for sessions the phone started. */
+  onState: (sessionId: string, state: LiveState, previous: LiveState, session: { cwd: string; resumed: boolean }, error?: string) => void;
   log: (message: string) => void;
 }
 
@@ -61,6 +62,8 @@ interface LiveSession {
   q: Query;
   input: InputQueue;
   state: LiveState;
+  cwd: string;
+  resumed: boolean;
   idleTimer?: NodeJS.Timeout;
 }
 
@@ -94,7 +97,7 @@ export class AgentSessions {
     const { query } = await this.options.loadSdk();
     const input = new InputQueue();
     input.push(text);
-    const entry: LiveSession = { sessionId: target.sessionId, input, state: 'starting', q: undefined as unknown as Query };
+    const entry: LiveSession = { sessionId: target.sessionId, input, state: 'starting', cwd: target.cwd, resumed: !!target.sessionId, q: undefined as unknown as Query };
     entry.q = query({
       prompt: input,
       options: {
@@ -187,9 +190,10 @@ export class AgentSessions {
     if (entry.state === state && !error) {
       return;
     }
+    const previous = entry.state;
     entry.state = state;
     if (entry.sessionId) {
-      this.options.onState(entry.sessionId, state, error);
+      this.options.onState(entry.sessionId, state, previous, { cwd: entry.cwd, resumed: entry.resumed }, error);
     }
   }
 

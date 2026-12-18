@@ -126,6 +126,7 @@ class Connection {
   }
 
   connect() {
+    this.suspended = false;
     clearTimeout(this.retryTimer);
     if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
     this.setStatus('connecting');
@@ -156,7 +157,7 @@ class Connection {
       // installed app). Retrying would knock that one off in turn, forever. Stay quiet until
       // this window is shown again: visibilitychange reconnects it then.
       if (ev.code === 4000) return;
-      if (!this.closed) {
+      if (!this.closed && !this.suspended) {
         this.retryTimer = setTimeout(() => this.connect(), this.backoff);
         this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
       }
@@ -165,6 +166,17 @@ class Connection {
 
   close() {
     this.closed = true;
+    clearTimeout(this.retryTimer);
+    this.ws?.close();
+  }
+
+  /**
+   * Hangs up while the app is in the background. Android would freeze the socket anyway, and the
+   * computer only sends push notifications to phones it sees offline: a frozen socket can look
+   * online for up to a minute, and whatever is sent to it then is lost.
+   */
+  suspend() {
+    this.suspended = true;
     clearTimeout(this.retryTimer);
     this.ws?.close();
   }
@@ -277,9 +289,7 @@ class Connection {
         const session = w?.sessions.find((x) => x.id === body.sessionId);
         if (session) session.live = body.state === 'closed' ? undefined : body.state;
         if (body.error) toast(`Claude: ${body.error}`, 'error');
-        if (body.state === 'idle' && document.hidden === false && ui.session?.sessionId !== body.sessionId) {
-          toast(`Claude finished — ${session?.title || 'session'}`, 'ok');
-        }
+        // "Finished" arrives as a separate event (with a push when the phone is away).
         if (ui.session?.sessionId === body.sessionId) renderComposer();
         else if (!ui.session) render();
         break;
@@ -787,8 +797,18 @@ $('back').addEventListener('click', () => history.back());
 window.addEventListener('popstate', () => closeSession());
 
 // Mobile browsers drop sockets in the background: reconnect when the app comes back.
+// While hidden, hang up (see Connection.suspend) so the computer pushes instead.
+let suspendTimer;
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) for (const c of connections.values()) c.connect();
+  clearTimeout(suspendTimer);
+  if (!document.hidden) {
+    for (const c of connections.values()) c.connect();
+  } else {
+    // A short grace period: switching apps for a second should not drop the session view.
+    suspendTimer = setTimeout(() => {
+      if (document.hidden) for (const c of connections.values()) c.suspend();
+    }, 3000);
+  }
 });
 setInterval(() => !ui.session && render(), 30_000);
 
