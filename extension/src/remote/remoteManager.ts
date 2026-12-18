@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import type { PermissionMode, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import { randomId } from '../../../protocol/index';
 import type { Approval } from '../../../protocol/index';
 import type { ClaudeHookEvent } from '../eventWatcher';
@@ -70,6 +70,10 @@ export class RemoteManager implements vscode.Disposable {
     const push = !vscode.window.state.focused || this.config().get<boolean>('pushWhenFocused', false);
     if (event.requestId) {
       this.routeApproval(event, event.requestId, project, push);
+    }
+    if (event.sessionId && this.agents?.stateOf(event.sessionId)) {
+      // A session sent from the phone: its approvals and its end are reported by AgentSessions.
+      return;
     }
     this.client?.notify({ type: 'event', kind, sessionId: event.sessionId, project, toolName: event.toolName }, push);
   }
@@ -144,6 +148,7 @@ export class RemoteManager implements vscode.Disposable {
           if (exe) this.log(`Using Claude Code at ${exe}`);
           return exe;
         },
+        permissionMode: () => (this.config().get<string>('permissionMode', '') || undefined) as PermissionMode | undefined,
         approve: (sessionId, cwd, toolName, input, signal) => this.approveFromPhone(sessionId, cwd, toolName, input, signal),
         onState: (sessionId, state, previous, session, error) => {
           this.log(`Phone session ${sessionId.slice(0, 8)}: ${state}${error ? ` (${error})` : ''}`);
@@ -151,7 +156,7 @@ export class RemoteManager implements vscode.Disposable {
           if (state === 'running' && previous === 'starting' && session.resumed) {
             this.tellPanelIsStale(sessionId);
           }
-          // Hooks do not run in SDK sessions, so no Stop event comes: report the end of the turn here.
+          // Reported here rather than from the Stop hook: the hook does not know the phone is driving.
           // Always push: whoever is driving this session is away from the computer.
           if (state === 'idle' && (previous === 'running' || previous === 'requires_action')) {
             this.client?.notify({ type: 'event', kind: 'done', sessionId, project: path.basename(session.cwd) || 'Claude' }, true);

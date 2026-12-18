@@ -57,6 +57,7 @@ Pair your phone with a QR code and watch your Claude Code sessions live: prompts
 | `claudeSoundNotifier.remote.approvalTimeout` | Seconds a request stays answerable from the phone (default `300`) |
 | `claudeSoundNotifier.remote.pushWhenFocused` | Also push while this VS Code window is focused (default `false`) |
 | `claudeSoundNotifier.remote.allowPrompts` | Let paired phones send messages to Claude (default `true`) |
+| `claudeSoundNotifier.remote.permissionMode` | Permission mode for sessions sent from the phone: follow your Claude Code settings (default), ask for everything, accept file edits, or **Auto** (a classifier decides, the phone is asked only when it can't). The VS Code panel's mode does not apply to them |
 | `claudeSoundNotifier.remote.claudePath` | Claude Code executable for phone-driven sessions. Empty: the Claude Code extension's binary or the `claude` CLI |
 
 Only sessions inside the window's workspace folders are shared, unless `claudeSoundNotifier.scope` is `all`. **Claude Remote: Unpair All Devices** revokes every phone.

@@ -178,6 +178,29 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Path to the Claude Code executable used for sessions started from the phone. Empty: use the one inside the Claude Code VS Code extension, or the `claude` CLI."
+        },
+        "claudeSoundNotifier.remote.permissionMode": {
+          "type": "string",
+          "enum": [
+            "",
+            "default",
+            "acceptEdits",
+            "auto"
+          ],
+          "enumItemLabels": [
+            "Follow Claude Code settings",
+            "Ask for everything",
+            "Accept file edits",
+            "Auto"
+          ],
+          "enumDescriptions": [
+            "Use permissions.defaultMode from your Claude Code settings, or Claude Code's own default.",
+            "Every tool that needs permission asks on the phone.",
+            "File edits run without asking; other tools ask on the phone.",
+            "A classifier approves safe actions and blocks risky ones; the phone is asked only when it cannot decide. Needs auto mode on your Claude account."
+          ],
+          "default": "",
+          "markdownDescription": "Permission mode for sessions sent from the phone. The VS Code panel's own mode does not apply to them, because they run as a separate Claude Code process."
         }
       }
     }

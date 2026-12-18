@@ -1,5 +1,5 @@
 import type * as AgentSdk from '@anthropic-ai/claude-agent-sdk';
-import type { PermissionResult, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { PermissionMode, PermissionResult, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { LiveState } from '../../../protocol/index';
 
 /** A live process is closed after this long without activity; the next prompt resumes it again. */
@@ -11,6 +11,8 @@ export interface AgentSessionsOptions {
   loadSdk: () => Promise<typeof AgentSdk>;
   /** Path of the Claude Code executable, or undefined if none was found. */
   executable: () => string | undefined;
+  /** Undefined: Claude Code picks it from its settings. */
+  permissionMode: () => PermissionMode | undefined;
   /** Asks the phone; resolves with Claude's permission result. */
   approve: (sessionId: string | undefined, cwd: string, toolName: string, input: Record<string, unknown>, signal: AbortSignal) => Promise<PermissionResult>;
   /** `previous` is the state before this change; `resumed` is false for sessions the phone started. */
@@ -104,6 +106,7 @@ export class AgentSessions {
         resume: target.sessionId,
         cwd: target.cwd,
         pathToClaudeCodeExecutable: executable,
+        permissionMode: this.options.permissionMode(),
         canUseTool: (toolName, toolInput, { signal }) => this.options.approve(entry.sessionId, target.cwd, toolName, toolInput, signal),
         // The hook sees this variable and leaves approvals to canUseTool (no duplicate cards on the phone).
         env: { ...process.env, CLAUDE_REMOTE_SDK: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'claude-remote' },

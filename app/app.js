@@ -27,9 +27,23 @@ function loadStore() {
 
 const store = loadStore();
 const saveStore = () => {
+  // Another window of this app (the installed app next to a browser tab) may have enabled
+  // notifications since this one loaded: never write its subscription away.
+  const saved = loadStore();
+  if (!store.push && saved.push) {
+    store.push = saved.push;
+    store.pushKey = saved.pushKey;
+  }
   localStorage.setItem(STORE_KEY, JSON.stringify(store));
   void mirrorKeysForServiceWorker();
 };
+// Keep this window in step with what the others save.
+window.addEventListener('storage', (ev) => {
+  if (ev.key !== STORE_KEY) return;
+  const saved = loadStore();
+  store.push = saved.push;
+  store.pushKey = saved.pushKey;
+});
 
 /**
  * The service worker can't read localStorage, but it needs the keys to decrypt push notifications.
@@ -325,7 +339,10 @@ class Connection {
   /** Pushes can only be signed by the relay that served this app (one VAPID key per subscription). */
   async sendPushSubscription() {
     const sameRelay = relayOrigin(this.host.relay) === location.origin;
-    await this.send({ type: 'push_subscription', subscription: sameRelay ? store.push || null : null });
+    // Read it fresh: a window that loaded before notifications were enabled would otherwise tell the
+    // computer there is no subscription, and the computer would delete it.
+    const push = loadStore().push || store.push;
+    await this.send({ type: 'push_subscription', subscription: sameRelay ? push || null : null });
   }
 
   async sendPair() {
