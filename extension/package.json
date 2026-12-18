@@ -1,7 +1,7 @@
 {
   "name": "vscode-claude-sound-notifier",
-  "displayName": "Sound Notifier for Claude Code",
-  "description": "Plays a sound when Claude Code needs your approval or finishes a response, and lets you follow your sessions from your phone.",
+  "displayName": "Claude Remote",
+  "description": "Follow, approve and drive your Claude Code sessions from your phone, and hear a sound when Claude needs you. Unofficial community extension.",
   "version": "0.3.0",
   "publisher": "masdeveloper",
   "icon": "images/icon.png",
@@ -39,26 +39,26 @@
       {
         "command": "claudeSoundNotifier.installHooks",
         "title": "Install Claude Code Hooks",
-        "category": "Claude Sound"
+        "category": "Claude Remote"
       },
       {
         "command": "claudeSoundNotifier.uninstallHooks",
         "title": "Uninstall Claude Code Hooks",
-        "category": "Claude Sound"
+        "category": "Claude Remote"
       },
       {
         "command": "claudeSoundNotifier.toggleMute",
-        "title": "Toggle Mute",
-        "category": "Claude Sound"
+        "title": "Toggle Sound",
+        "category": "Claude Remote"
       },
       {
         "command": "claudeSoundNotifier.testSounds",
         "title": "Test Sounds",
-        "category": "Claude Sound"
+        "category": "Claude Remote"
       },
       {
         "command": "claudeSoundNotifier.remote.pair",
-        "title": "Pair Phone (Remote)",
+        "title": "Pair Phone",
         "category": "Claude Remote"
       },
       {
@@ -73,7 +73,7 @@
       }
     ],
     "configuration": {
-      "title": "Sound Notifier for Claude Code",
+      "title": "Claude Remote",
       "properties": {
         "claudeSoundNotifier.enabled": {
           "type": "boolean",

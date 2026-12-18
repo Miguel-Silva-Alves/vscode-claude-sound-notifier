@@ -114,7 +114,7 @@ export function activate(context: vscode.ExtensionContext): void {
     try {
       await playCategory(category);
     } catch (err) {
-      vscode.window.showWarningMessage(`Claude Sound: ${(err as Error).message}`);
+      vscode.window.showWarningMessage(`Claude Remote: ${(err as Error).message}`);
     }
   };
 
@@ -163,7 +163,7 @@ export function activate(context: vscode.ExtensionContext): void {
           await playCategory(category);
         }
       } catch (err) {
-        vscode.window.showErrorMessage(`Claude Sound: ${(err as Error).message}`);
+        vscode.window.showErrorMessage(`Claude Remote: ${(err as Error).message}`);
       }
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -189,7 +189,7 @@ export function activate(context: vscode.ExtensionContext): void {
   } else if (!context.globalState.get<boolean>(DONT_ASK_KEY)) {
     vscode.window
       .showInformationMessage(
-        'Sound Notifier needs to add hooks to ~/.claude/settings.json to hear Claude Code events. Install them now?',
+        'Claude Remote needs to add hooks to ~/.claude/settings.json to hear Claude Code events. Install them now?',
         'Install',
         'Not now',
         "Don't ask again",

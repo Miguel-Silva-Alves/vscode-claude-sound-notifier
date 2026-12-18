@@ -2,6 +2,8 @@
 
 ## 0.3.0
 
+- Renamed to **Claude Remote** (an unofficial community extension). The extension id and all `claudeSoundNotifier.*` settings are unchanged, so existing installs update in place.
+
 - Remote (preview): pair your phone with a QR code (**Claude Remote: Pair Phone**) and follow your Claude Code sessions live through a self-hosted, end-to-end encrypted relay.
 - Approval-needed / finished / idle events are also sent to paired phones.
 - Remote approvals: answer Claude's permission requests (**Allow** / **Deny**) from the phone. The `PermissionRequest` hook timeout is raised to 600 s, and existing installs are updated automatically.

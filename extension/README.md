@@ -1,9 +1,15 @@
-# Sound Notifier for Claude Code
+# Claude Remote
+
+> Unofficial community extension, not made or endorsed by Anthropic. Previously named "Sound Notifier for Claude Code".
 
 [![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/masdeveloper.vscode-claude-sound-notifier?label=VS%20Code%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier)
 [![Installs](https://img.shields.io/visual-studio-marketplace/i/masdeveloper.vscode-claude-sound-notifier)](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier)
 
-A VS Code extension that plays a sound when **Claude Code needs your approval** or **finishes a response**, so you can switch to something else while it works.
+Leave your desk while Claude Code works: follow your sessions live from your phone, **Allow** or **Deny** its permission requests there, send it new messages, and get a push notification or a sound when it needs you.
+
+- 📱 **Remote**: pair your phone with a QR code. End-to-end encrypted through a relay you host
+- ✋ **Approvals**: answer permission requests from the phone, or in VS Code, whichever comes first
+- 💬 **Prompts**: continue a session or start a new one from the phone
 
 - 🔔 **Approval needed**: two rising notes when Claude is waiting on a permission prompt
 - ✅ **Done**: a short arpeggio when Claude finishes its turn
@@ -63,16 +69,16 @@ Only sessions inside the window's workspace folders are shared, unless `claudeSo
 
 ## Usage
 
-1. Install the extension from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier) (or run `code --install-extension masdeveloper.vscode-claude-sound-notifier`) and click **Install** on the prompt, or run **Claude Sound: Install Claude Code Hooks** from the Command Palette.
+1. Install the extension from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier) (or run `code --install-extension masdeveloper.vscode-claude-sound-notifier`) and click **Install** on the prompt, or run **Claude Remote: Install Claude Code Hooks** from the Command Palette.
 2. Restart any running Claude Code sessions so they load the new hooks.
-3. Run **Claude Sound: Test Sounds** to check your audio.
+3. Run **Claude Remote: Test Sounds** to check your audio.
 
 | Command | What it does |
 | --- | --- |
-| `Claude Sound: Install Claude Code Hooks` | Adds the hooks to `~/.claude/settings.json` |
-| `Claude Sound: Uninstall Claude Code Hooks` | Removes only this extension's hooks |
-| `Claude Sound: Toggle Mute` | Mutes/unmutes (also: click the 🔔 in the status bar) |
-| `Claude Sound: Test Sounds` | Plays every sound once |
+| `Claude Remote: Install Claude Code Hooks` | Adds the hooks to `~/.claude/settings.json` |
+| `Claude Remote: Uninstall Claude Code Hooks` | Removes only this extension's hooks |
+| `Claude Remote: Toggle Sound` | Mutes/unmutes (also: click the 🔔 in the status bar) |
+| `Claude Remote: Test Sounds` | Plays every sound once |
 
 ## Settings
 
@@ -119,7 +125,7 @@ scripts/generate-sounds.js  synthesizes the built-in WAV files
 
 ## Uninstalling
 
-Removing the extension cleans up after itself: the next time VS Code starts, it removes this extension's hooks from `~/.claude/settings.json` and deletes `~/.claude/claude-sound-notifier`. To stop the sounds without uninstalling, run **Claude Sound: Uninstall Claude Code Hooks**.
+Removing the extension cleans up after itself: the next time VS Code starts, it removes this extension's hooks from `~/.claude/settings.json` and deletes `~/.claude/claude-sound-notifier`. To stop the sounds without uninstalling, run **Claude Remote: Uninstall Claude Code Hooks**.
 
 ## License
 
