@@ -2,7 +2,7 @@
   "name": "vscode-claude-sound-notifier",
   "displayName": "Sound Notifier for Claude Code",
   "description": "Plays a sound when Claude Code needs your approval or finishes a response, and lets you follow your sessions from your phone.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "masdeveloper",
   "icon": "images/icon.png",
   "license": "MIT",

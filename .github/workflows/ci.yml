@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Typecheck and bundle the extension
+        run: npm run compile -w extension
+      - name: Agent SDK manifest is up to date with the lockfile
+        run: git diff --exit-code extension/resources/agent-sdk.json
+      - name: Check the phone app and relay parse
+        run: |
+          node --check app/app.js
+          node --check app/sw.js
+          node --check relay/src/server.js
+          node --check protocol/index.js
+      - name: Package the extension
+        working-directory: extension
+        run: npx vsce package --no-dependencies --out ../extension.vsix

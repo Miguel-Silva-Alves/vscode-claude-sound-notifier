@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Remote (preview): pair your phone with a QR code (**Claude Remote: Pair Phone**) and follow your Claude Code sessions live through a self-hosted, end-to-end encrypted relay.
 - Approval-needed / finished / idle events are also sent to paired phones.

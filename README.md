@@ -37,6 +37,22 @@ PORT=8787 npm run relay            # relay + app on http://localhost:8787
 
 Press **F5** to launch the extension. Phones require **HTTPS** for the app's encryption, so to test on a real phone, expose the relay with a tunnel (`cloudflared tunnel --url http://localhost:8787`, `ngrok http 8787`…) and use the https URL as `claudeSoundNotifier.remote.relayUrl`.
 
+## Releasing
+
+Publishing is automated by [`.github/workflows/release.yml`](.github/workflows/release.yml). Bump `version` in `extension/package.json`, move the changelog entries under a `## <version>` heading, commit, then:
+
+```bash
+git tag v0.3.0 && git push origin v0.3.0
+```
+
+The workflow checks that the tag matches the version, then:
+- packages the `.vsix` and publishes it to the VS Code Marketplace (repository secret `VSCE_PAT`);
+- publishes it to Open VSX if the `OVSX_PAT` secret is set;
+- creates the GitHub release with the `.vsix` and that version's changelog;
+- pushes the relay image to `ghcr.io/miguel-silva-alves/claude-remote-relay:<tag>` and `:latest`.
+
+[`ci.yml`](.github/workflows/ci.yml) builds and packages every push and pull request.
+
 ## Roadmap
 
 - [x] Phase 1: relay, QR pairing, E2E encryption, live session view

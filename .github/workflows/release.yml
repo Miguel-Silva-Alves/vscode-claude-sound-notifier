@@ -1,0 +1,74 @@
+name: Release
+
+# Push a tag such as v0.3.0 (it must match extension/package.json) to publish everything.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Tag matches the extension version
+        run: |
+          VERSION=$(node -p "require('./extension/package.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match extension/package.json version $VERSION"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: npm run compile -w extension
+      - name: Package
+        working-directory: extension
+        run: npx vsce package --no-dependencies --out "../vscode-claude-sound-notifier-$VERSION.vsix"
+      - name: Publish to the VS Code Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then echo "::warning::VSCE_PAT secret not set: skipping the Marketplace"; exit 0; fi
+          npx --yes @vscode/vsce publish --packagePath "vscode-claude-sound-notifier-$VERSION.vsix" --pat "$VSCE_PAT"
+      - name: Publish to Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then echo "OVSX_PAT secret not set: skipping Open VSX"; exit 0; fi
+          npx --yes ovsx publish "vscode-claude-sound-notifier-$VERSION.vsix" --pat "$OVSX_PAT"
+      - name: GitHub release with the .vsix and changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The changelog section for this version, without its heading.
+          awk -v v="## $VERSION" '$0==v{f=1;next} /^## /{if(f)exit} f' extension/CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" "vscode-claude-sound-notifier-$VERSION.vsix" \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md
+
+  relay-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Image name (lowercase)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/claude-remote-relay" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: relay/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.ref_name }}
+            ${{ env.IMAGE }}:latest

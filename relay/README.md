@@ -20,6 +20,15 @@ DOMAIN=relay.example.com docker compose up -d
 
 Then in VS Code set `claudeSoundNotifier.remote.relayUrl` to `https://relay.example.com` and run **Claude Remote: Pair Phone**.
 
+## Run the published image
+
+```bash
+docker run -d --name claude-remote-relay -p 8787:8787 -v claude_relay_data:/data \
+  -e VAPID_SUBJECT=mailto:you@example.com ghcr.io/miguel-silva-alves/claude-remote-relay:latest
+```
+
+Put it behind an HTTPS reverse proxy, as in the compose file above.
+
 ## Run without Docker
 
 ```bash
