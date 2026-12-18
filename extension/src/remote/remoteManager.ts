@@ -11,6 +11,7 @@ import { readDevices, removeAllDevices } from './identity';
 import { AgentSessions } from './agentSessions';
 import { findClaudeExecutable } from './claudeExecutable';
 import { PairingPanel } from './pairingPanel';
+import { loadAgentSdk, readManifest } from './sdkInstaller';
 import { RemoteClient, writeHookResponse } from './remoteClient';
 import { describeToolInput } from './sessions';
 
@@ -28,7 +29,10 @@ export class RemoteManager implements vscode.Disposable {
   private flagTimer?: NodeJS.Timeout;
   private agents?: AgentSessions;
 
-  constructor(private readonly getScope: () => string) {
+  constructor(
+    private readonly getScope: () => string,
+    private readonly extensionPath: string,
+  ) {
     this.output = vscode.window.createOutputChannel('Claude Remote');
     this.statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
     this.statusBar.command = 'claudeSoundNotifier.remote.menu';
@@ -128,6 +132,11 @@ export class RemoteManager implements vscode.Disposable {
     }
     if (!this.agents) {
       this.agents = new AgentSessions({
+        loadSdk: async () =>
+          await vscode.window.withProgress(
+            { location: vscode.ProgressLocation.Window, title: 'Claude Remote: loading the Claude Agent SDK…' },
+            () => loadAgentSdk(readManifest(this.extensionPath), (m) => this.log(m)),
+          ),
         executable: () => {
           const exe = findClaudeExecutable(this.config().get<string>('claudePath', ''));
           if (exe) this.log(`Using Claude Code at ${exe}`);

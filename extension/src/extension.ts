@@ -90,7 +90,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  const remote = new RemoteManager(() => config().get<string>('scope', 'workspace'));
+  const remote = new RemoteManager(() => config().get<string>('scope', 'workspace'), context.extensionPath);
   void remote.init();
 
   const handleEvent = async (event: ClaudeHookEvent) => {

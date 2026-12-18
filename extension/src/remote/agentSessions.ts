@@ -1,3 +1,4 @@
+import type * as AgentSdk from '@anthropic-ai/claude-agent-sdk';
 import type { PermissionResult, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { LiveState } from '../../../protocol/index';
 
@@ -6,6 +7,8 @@ const IDLE_CLOSE_MS = 15 * 60_000;
 const START_TIMEOUT_MS = 90_000;
 
 export interface AgentSessionsOptions {
+  /** Loads the Agent SDK (downloaded from npm on first use, see sdkInstaller). */
+  loadSdk: () => Promise<typeof AgentSdk>;
   /** Path of the Claude Code executable, or undefined if none was found. */
   executable: () => string | undefined;
   /** Asks the phone; resolves with Claude's permission result. */
@@ -88,8 +91,7 @@ export class AgentSessions {
         'Claude Code was not found on the computer. Install the Claude Code extension or CLI, or set claudeSoundNotifier.remote.claudePath.',
       );
     }
-    // Loaded on first use: keeps the SDK out of extension activation.
-    const { query } = await import('@anthropic-ai/claude-agent-sdk');
+    const { query } = await this.options.loadSdk();
     const input = new InputQueue();
     input.push(text);
     const entry: LiveSession = { sessionId: target.sessionId, input, state: 'starting', q: undefined as unknown as Query };
