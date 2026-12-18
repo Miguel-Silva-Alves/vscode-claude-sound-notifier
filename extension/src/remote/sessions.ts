@@ -31,6 +31,7 @@ interface TitleCacheEntry {
 export class SessionCatalog {
   private readonly titles = new Map<string, TitleCacheEntry>();
   private readonly files = new Map<string, string>();
+  private readonly summaries = new Map<string, SessionSummary>();
 
   /** roots: workspace folders, or undefined for every project on the machine. */
   list(roots: string[] | undefined): SessionSummary[] {
@@ -74,8 +75,14 @@ export class SessionCatalog {
     return found.slice(0, MAX_SESSIONS).map(({ id, file, mtimeMs }) => {
       this.files.set(id, file);
       const meta = this.describe(file, mtimeMs);
-      return { id, title: meta.title, cwd: meta.cwd, project: path.basename(meta.cwd) || meta.cwd, updatedAt: mtimeMs };
+      const summary = { id, title: meta.title, cwd: meta.cwd, project: path.basename(meta.cwd) || meta.cwd, updatedAt: mtimeMs };
+      this.summaries.set(id, summary);
+      return summary;
     });
+  }
+
+  summaryFor(sessionId: string): SessionSummary | undefined {
+    return this.summaries.get(sessionId);
   }
 
   fileFor(sessionId: string): string | undefined {

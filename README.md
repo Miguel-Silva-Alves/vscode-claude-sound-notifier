@@ -24,6 +24,7 @@ flowchart LR
 3. **Relay**: it only sees room ids and ciphertext. It can't read prompts, code or output, and it can't forge messages.
 4. **Sessions**: the extension reads Claude Code's transcripts, so it works with the VS Code panel and the CLI alike, and streams new entries to the phone.
 5. **Approvals**: the `PermissionRequest` hook writes the request and waits for an answer file. The extension sends the request to the phone and writes the phone's **Allow**/**Deny**. In the VS Code panel the normal dialog appears at the same time, and whichever answers first wins. If no window picks the request up within 2 s, or no phone is paired, the hook steps aside.
+7. **Prompts from the phone**: the extension runs the session through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk), resuming it by id (or starting a new one in a workspace folder). It uses the Claude Code binary already on the computer (the one in the Claude Code VS Code extension, or the `claude` CLI), because the SDK's own binary is ~300 MB per platform. Turns are written to the same transcript, and permission requests go to the phone through `canUseTool`.
 6. **Push**: each relay generates its own VAPID keys, so no Firebase or OneSignal account is needed. The extension seals the notification text with the phone's key, and the app's service worker decrypts it, so the relay and the push service only carry ciphertext.
 
 ## Development
@@ -40,4 +41,4 @@ Press **F5** to launch the extension. Phones require **HTTPS** for the app's enc
 
 - [x] Phase 1: relay, QR pairing, E2E encryption, live session view
 - [x] Phase 2: approve or deny permission requests from the phone, Web Push notifications
-- [ ] Phase 3: send prompts from the phone (sessions driven by the Claude Agent SDK)
+- [x] Phase 3: send prompts from the phone (sessions driven by the Claude Agent SDK)

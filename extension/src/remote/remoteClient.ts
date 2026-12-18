@@ -15,6 +15,7 @@ import type {
   Approval,
   DeviceMessage,
   HostMessage,
+  LiveState,
   PushBody,
   PushEnvelope,
   RelayFrame,
@@ -39,8 +40,20 @@ export type HostEvent = Extract<HostMessage, { type: 'event' }>;
 
 interface PendingApproval {
   approval: Approval;
+  /** Set for requests from the PermissionRequest hook. */
   hookPid?: number;
+  /** Set for requests from a phone-driven session (Agent SDK canUseTool). */
+  resolve?: (behavior: 'allow' | 'deny' | undefined) => void;
 }
+
+/** What the client needs to drive sessions from the phone (see AgentSessions). */
+export interface PromptHandler {
+  prompt(text: string, target: { sessionId?: string; cwd: string }): Promise<string>;
+  interrupt(sessionId: string): Promise<void>;
+  stateOf(sessionId: string): LiveState | undefined;
+}
+
+const MAX_PROMPT_CHARS = 20_000;
 
 export interface HookResponse {
   behavior: 'allow' | 'deny' | 'pass';
@@ -74,6 +87,10 @@ export interface RemoteClientOptions {
   windowName: string;
   /** Workspace folders whose sessions are shared, or undefined for all sessions on the machine. */
   roots: () => string[] | undefined;
+  /** Workspace folders where the phone may start a new session. */
+  folders: () => string[];
+  /** Present when sending prompts from the phone is allowed. */
+  prompts?: () => PromptHandler | undefined;
   log: (message: string) => void;
 }
 
@@ -138,8 +155,12 @@ export class RemoteClient extends EventEmitter {
     clearInterval(this.stateTimer);
     clearInterval(this.approvalTimer);
     // Let waiting hooks fall back to the normal dialog right away.
-    for (const requestId of this.approvals.keys()) {
-      this.writeResponse(requestId, { behavior: 'pass' });
+    for (const [requestId, pending] of this.approvals) {
+      if (pending.resolve) {
+        pending.resolve(undefined);
+      } else {
+        this.writeResponse(requestId, { behavior: 'pass' });
+      }
     }
     this.ws?.close();
     this.removeAllListeners();
@@ -230,6 +251,37 @@ export class RemoteClient extends EventEmitter {
     return this.onlineDevices.size > 0 || (this.identity?.devices ?? []).some((d) => d.push);
   }
 
+  /** For phone-driven sessions: resolves with the phone's answer, or undefined if it never came. */
+  askApproval(approval: Approval, push: boolean, signal: AbortSignal): Promise<'allow' | 'deny' | undefined> {
+    return new Promise((resolve) => {
+      this.approvals.set(approval.requestId, { approval, resolve });
+      signal.addEventListener('abort', () => this.resolveApproval(approval.requestId, 'computer'), { once: true });
+      for (const deviceId of this.onlineDevices) {
+        void this.sendTo(deviceId, { type: 'approval', approval });
+      }
+      if (push) {
+        this.pushToOffline({
+          title: `Claude wants to use ${approval.toolName}`,
+          body: `${approval.project}: ${approval.input.split('\n')[0].slice(0, 140)}`,
+          tag: approval.requestId,
+          sessionId: approval.sessionId,
+          requestId: approval.requestId,
+        });
+      }
+      if (!this.approvalTimer) {
+        this.approvalTimer = setInterval(() => this.checkApprovals(), APPROVAL_CHECK_MS);
+      }
+    });
+  }
+
+  /** Tells phones that a phone-driven session changed state (running, idle…). */
+  broadcastLive(sessionId: string, state: LiveState, error?: string): void {
+    for (const deviceId of this.onlineDevices) {
+      void this.sendTo(deviceId, { type: 'live', sessionId, state, error });
+    }
+    this.lastStateJson = ''; // Session list carries the live state too.
+  }
+
   /** Requests answered in VS Code (the hook was cancelled) or expired are withdrawn from the phones. */
   private checkApprovals(): void {
     const now = Date.now();
@@ -252,7 +304,9 @@ export class RemoteClient extends EventEmitter {
       return;
     }
     this.approvals.delete(requestId);
-    if (by !== 'phone') {
+    if (pending.resolve) {
+      pending.resolve(behavior);
+    } else if (by !== 'phone') {
       // The hook is gone or giving up: clean up what it would have removed.
       fs.rmSync(path.join(RESPONSES_DIR, `${requestId}.pending`), { force: true });
       fs.rmSync(path.join(RESPONSES_DIR, `${requestId}.json`), { force: true });
@@ -490,7 +544,7 @@ export class RemoteClient extends EventEmitter {
           return;
         }
         const name = this.identity?.devices.find((d) => d.id === from)?.name ?? 'phone';
-        this.writeResponse(body.requestId, {
+        if (!pending.resolve) this.writeResponse(body.requestId, {
           behavior: body.behavior,
           message: body.behavior === 'deny' ? `The user denied this from their phone (${name}).` : undefined,
         });
@@ -501,6 +555,16 @@ export class RemoteClient extends EventEmitter {
       case 'push_subscription':
         this.updatePushSubscription(from, body.subscription);
         return;
+      case 'prompt':
+        await this.handlePrompt(from, body);
+        return;
+      case 'interrupt': {
+        const handler = this.options.prompts?.();
+        if (handler?.stateOf(body.sessionId)) {
+          await handler.interrupt(body.sessionId).catch((err) => this.options.log(`Interrupt failed: ${(err as Error).message}`));
+        }
+        return;
+      }
       case 'subscribe':
         await this.subscribe(from, body.sessionId);
         return;
@@ -508,6 +572,51 @@ export class RemoteClient extends EventEmitter {
         this.subscriptions.delete(from);
         this.updateTailTimer();
         return;
+    }
+  }
+
+  private async handlePrompt(deviceId: string, body: Extract<DeviceMessage, { type: 'prompt' }>): Promise<void> {
+    const ack = (sessionId?: string, error?: string) => this.sendTo(deviceId, { type: 'prompt_ack', clientId: String(body.clientId), sessionId, error });
+    const handler = this.options.prompts?.();
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!handler) {
+      await ack(body.sessionId, 'Sending messages from the phone is turned off on this computer.');
+      return;
+    }
+    if (!text || text.length > MAX_PROMPT_CHARS) {
+      await ack(body.sessionId, 'The message is empty or too long.');
+      return;
+    }
+    let cwd: string | undefined;
+    if (body.sessionId) {
+      cwd = this.catalog.summaryFor(body.sessionId)?.cwd;
+      if (!cwd) {
+        this.currentSessions();
+        cwd = this.catalog.summaryFor(body.sessionId)?.cwd;
+      }
+      if (!cwd) {
+        return; // Another window owns this session.
+      }
+    } else {
+      cwd = this.options.folders().find((f) => f === body.cwd);
+      if (!cwd) {
+        return; // Not one of this window's folders: another window will answer.
+      }
+    }
+    try {
+      const sessionId = await handler.prompt(text, { sessionId: body.sessionId, cwd });
+      if (!body.sessionId) {
+        // A new transcript: wait until the file exists so the phone can open it right away.
+        for (let i = 0; i < 50 && !this.catalog.fileFor(sessionId); i++) {
+          this.currentSessions();
+          if (!this.catalog.fileFor(sessionId)) await new Promise((r) => setTimeout(r, 200));
+        }
+        this.lastStateJson = '';
+        this.broadcastStateIfChanged();
+      }
+      await ack(sessionId);
+    } catch (err) {
+      await ack(body.sessionId, (err as Error).message);
     }
   }
 
@@ -551,12 +660,26 @@ export class RemoteClient extends EventEmitter {
   // ---------- Sessions ----------
 
   private currentSessions() {
-    return this.catalog.list(this.options.roots());
+    const handler = this.options.prompts?.();
+    return this.catalog.list(this.options.roots()).map((s) => {
+      const live = handler?.stateOf(s.id);
+      return live ? { ...s, live } : s;
+    });
+  }
+
+  private stateMessage(sessions = this.currentSessions()): HostMessage {
+    return {
+      type: 'state',
+      hostId: this.hostId,
+      window: this.options.windowName,
+      sessions,
+      folders: this.options.folders(),
+      canPrompt: !!this.options.prompts?.(),
+    };
   }
 
   private async sendState(deviceId: string): Promise<void> {
-    const sessions = this.currentSessions();
-    await this.sendTo(deviceId, { type: 'state', hostId: this.hostId, window: this.options.windowName, sessions });
+    await this.sendTo(deviceId, this.stateMessage());
   }
 
   private broadcastStateIfChanged(): void {
@@ -569,8 +692,9 @@ export class RemoteClient extends EventEmitter {
       return;
     }
     this.lastStateJson = json;
+    const message = this.stateMessage(sessions);
     for (const deviceId of this.onlineDevices) {
-      void this.sendTo(deviceId, { type: 'state', hostId: this.hostId, window: this.options.windowName, sessions });
+      void this.sendTo(deviceId, message);
     }
   }
 

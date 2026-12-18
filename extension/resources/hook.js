@@ -98,7 +98,8 @@ const finish = () => {
   try {
     const payload = raw.trim() ? JSON.parse(raw) : {};
     const hookEvent = payload.hook_event_name || process.argv[2] || 'unknown';
-    const awaitDecision = hookEvent === 'PermissionRequest' && approvalsActive();
+    // Sessions driven from the phone (Agent SDK) get their approvals through canUseTool instead.
+    const awaitDecision = hookEvent === 'PermissionRequest' && !process.env.CLAUDE_REMOTE_SDK && approvalsActive();
     const timestamp = Date.now();
     const name = `${timestamp}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
     const event = {

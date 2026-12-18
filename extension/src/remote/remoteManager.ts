@@ -2,10 +2,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import { randomId } from '../../../protocol/index';
 import type { Approval } from '../../../protocol/index';
 import type { ClaudeHookEvent } from '../eventWatcher';
 import { APPROVALS_FLAG_PATH, NOTIFIER_DIR } from '../paths';
 import { readDevices, removeAllDevices } from './identity';
+import { AgentSessions } from './agentSessions';
+import { findClaudeExecutable } from './claudeExecutable';
 import { PairingPanel } from './pairingPanel';
 import { RemoteClient, writeHookResponse } from './remoteClient';
 import { describeToolInput } from './sessions';
@@ -22,6 +26,7 @@ export class RemoteManager implements vscode.Disposable {
   private readonly output: vscode.OutputChannel;
   private readonly disposables: vscode.Disposable[] = [];
   private flagTimer?: NodeJS.Timeout;
+  private agents?: AgentSessions;
 
   constructor(private readonly getScope: () => string) {
     this.output = vscode.window.createOutputChannel('Claude Remote');
@@ -116,7 +121,66 @@ export class RemoteManager implements vscode.Disposable {
     }
   }
 
+  /** Sessions driven from the phone; created on first use. */
+  private agentSessions(): AgentSessions | undefined {
+    if (!this.config().get<boolean>('allowPrompts', true)) {
+      return undefined;
+    }
+    if (!this.agents) {
+      this.agents = new AgentSessions({
+        executable: () => {
+          const exe = findClaudeExecutable(this.config().get<string>('claudePath', ''));
+          if (exe) this.log(`Using Claude Code at ${exe}`);
+          return exe;
+        },
+        approve: (sessionId, cwd, toolName, input, signal) => this.approveFromPhone(sessionId, cwd, toolName, input, signal),
+        onState: (sessionId, state, error) => {
+          this.log(`Phone session ${sessionId.slice(0, 8)}: ${state}${error ? ` (${error})` : ''}`);
+          this.client?.broadcastLive(sessionId, state, error);
+        },
+        log: (m) => this.log(m),
+      });
+    }
+    return this.agents;
+  }
+
+  private async approveFromPhone(
+    sessionId: string | undefined,
+    cwd: string,
+    toolName: string,
+    toolInput: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<PermissionResult> {
+    const client = this.client;
+    if (!client) {
+      return { behavior: 'deny', message: 'The phone is not connected, so nobody could approve this.' };
+    }
+    let input = describeToolInput(toolName, toolInput);
+    if (input.length > MAX_APPROVAL_INPUT) {
+      input = `${input.slice(0, MAX_APPROVAL_INPUT)}\n… (truncated)`;
+    }
+    const timeoutSec = Math.max(30, Math.min(590, this.config().get<number>('approvalTimeout', 300)));
+    const approval: Approval = {
+      requestId: randomId(12),
+      sessionId,
+      project: path.basename(cwd) || 'Claude',
+      toolName,
+      input,
+      expiresAt: Date.now() + timeoutSec * 1000,
+    };
+    // A phone-driven session has nobody at the computer to answer: always push.
+    const behavior = await client.askApproval(approval, true, signal);
+    if (behavior === 'allow') {
+      return { behavior: 'allow' };
+    }
+    return {
+      behavior: 'deny',
+      message: behavior === 'deny' ? 'The user denied this from their phone.' : 'Nobody answered this permission request from the phone in time.',
+    };
+  }
+
   dispose(): void {
+    this.agents?.dispose();
     clearInterval(this.flagTimer);
     this.client?.dispose();
     this.disposables.forEach((d) => d.dispose());
@@ -144,6 +208,8 @@ export class RemoteManager implements vscode.Disposable {
       windowName: `${os.hostname()} · ${vscode.workspace.name ?? 'VS Code'}`,
       roots: () =>
         this.getScope() === 'all' ? undefined : (vscode.workspace.workspaceFolders ?? []).map((f) => path.resolve(f.uri.fsPath)),
+      folders: () => (vscode.workspace.workspaceFolders ?? []).map((f) => path.resolve(f.uri.fsPath)),
+      prompts: () => this.agentSessions(),
       log: (m) => this.log(m),
     });
     client.on('status', (s) => {

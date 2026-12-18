@@ -53,7 +53,8 @@ button.wide { display: block; width: calc(100% - 28px); margin: 16px 14px; paddi
 .dot.partial { background: var(--warn); }
 .dot.offline { background: var(--err); }
 
-main { padding: 8px 0 40px; }
+main { padding: 8px 0 0; }
+main > section:last-child, main > p:last-child { margin-bottom: 40px; }
 
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
@@ -115,3 +116,24 @@ pre {
 .a-actions .allow { background: var(--ok); color: #fff; }
 .a-actions .deny { background: var(--panel-2); color: var(--err); }
 .a-actions button:disabled { opacity: 0.6; }
+
+#composer { position: sticky; bottom: 0; background: rgba(20, 20, 20, 0.96); border-top: 1px solid #262626; padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); }
+#composer:empty { display: none; }
+.c-status { padding: 2px 4px 6px; }
+.c-row { display: flex; gap: 8px; align-items: flex-end; }
+.c-row textarea, .new-session-view textarea, .new-session-view select {
+  flex: 1; width: 100%; resize: none; font: inherit; color: var(--text); background: var(--panel); border: 1px solid #333; border-radius: 12px; padding: 10px 12px;
+}
+.c-row button { width: 42px; height: 42px; border: 0; border-radius: 50%; font-size: 18px; font-weight: 700; }
+.c-row .send { background: var(--accent); color: #fff; }
+.c-row .stop { background: var(--panel-2); color: var(--err); font-size: 14px; }
+.c-row button:disabled { opacity: 0.5; }
+.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 6px; animation: pulse 1.2s infinite; vertical-align: middle; }
+.live-dot.idle { background: var(--ok); animation: none; }
+@keyframes pulse { 50% { opacity: 0.3; } }
+.new-row { padding: 6px 2px; }
+.new-row .link { color: var(--accent); font-weight: 600; }
+.new-session-view { display: flex; flex-direction: column; gap: 8px; padding: 14px; }
+.new-session-view .wide { width: 100%; margin: 8px 0 0; }
+.new-session-view .wide:disabled { opacity: 0.6; }
+.entries { padding-bottom: 12px; }

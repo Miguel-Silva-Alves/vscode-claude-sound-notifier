@@ -102,12 +102,17 @@ export type WireData =
 
 // ---------- Encrypted bodies ----------
 
+/** State of a session driven from the phone through the Agent SDK. */
+export type LiveState = 'starting' | 'running' | 'requires_action' | 'idle' | 'closed';
+
 export interface SessionSummary {
   id: string;
   title: string;
   cwd: string;
   project: string;
   updatedAt: number;
+  /** Set while the session runs in a process started from the phone. */
+  live?: LiveState;
 }
 
 export type EntryKind = 'user' | 'assistant' | 'tool_use' | 'tool_result';
@@ -136,12 +141,18 @@ export type DeviceMessage =
   | { type: 'subscribe'; sessionId: string }
   | { type: 'unsubscribe' }
   | { type: 'decision'; requestId: string; behavior: 'allow' | 'deny' }
-  | { type: 'push_subscription'; subscription: WebPushSubscription | null };
+  | { type: 'push_subscription'; subscription: WebPushSubscription | null }
+  /** Send a message to Claude. No sessionId: start a new session in `cwd` (one of the window's folders). */
+  | { type: 'prompt'; clientId: string; text: string; sessionId?: string; cwd?: string }
+  | { type: 'interrupt'; sessionId: string };
 
 export type HostMessage =
   | { type: 'paired'; hostName: string }
-  | { type: 'state'; hostId: string; window: string; sessions: SessionSummary[] }
+  | { type: 'state'; hostId: string; window: string; sessions: SessionSummary[]; folders: string[]; canPrompt: boolean }
   | { type: 'entries'; sessionId: string; entries: RemoteEntry[]; replace: boolean }
   | { type: 'event'; kind: 'permission' | 'done' | 'idle'; sessionId?: string; project: string; toolName?: string }
   | { type: 'approval'; approval: Approval }
-  | { type: 'approval_resolved'; requestId: string; by: 'phone' | 'computer' | 'timeout'; behavior?: 'allow' | 'deny' };
+  | { type: 'approval_resolved'; requestId: string; by: 'phone' | 'computer' | 'timeout'; behavior?: 'allow' | 'deny' }
+  /** Answer to a 'prompt': the session it went to (new sessions get their id here), or why it failed. */
+  | { type: 'prompt_ack'; clientId: string; sessionId?: string; error?: string }
+  | { type: 'live'; sessionId: string; state: LiveState; error?: string };

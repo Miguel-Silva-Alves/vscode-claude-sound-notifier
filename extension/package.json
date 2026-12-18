@@ -168,6 +168,16 @@
           "type": "boolean",
           "default": false,
           "description": "Also send push notifications while this VS Code window is focused (by default they are sent only when you are away from it)."
+        },
+        "claudeSoundNotifier.remote.allowPrompts": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Let paired phones send messages to Claude: continue a session or start a new one. These sessions run through the Claude Agent SDK on this computer, and their permission requests go to the phone."
+        },
+        "claudeSoundNotifier.remote.claudePath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the Claude Code executable used for sessions started from the phone. Empty: use the one inside the Claude Code VS Code extension, or the `claude` CLI."
         }
       }
     }
@@ -176,7 +186,7 @@
     "vscode:prepublish": "npm run compile",
     "vscode:uninstall": "node ./out/uninstall.js",
     "typecheck": "tsc -p ./ --noEmit",
-    "bundle": "esbuild src/extension.ts src/uninstall.ts --bundle --platform=node --format=cjs --target=node18 --outdir=out --external:vscode --external:bufferutil --external:utf-8-validate --sourcemap",
+    "bundle": "esbuild src/extension.ts src/uninstall.ts --bundle --platform=node --format=cjs --target=node18 --outdir=out --external:vscode --external:bufferutil --external:utf-8-validate --define:import.meta.url=__bundle_url --banner:js=\"const __bundle_url = require('url').pathToFileURL(__filename).href;\" --sourcemap",
     "compile": "npm run typecheck && npm run bundle",
     "watch": "npm run bundle -- --watch",
     "sounds": "node scripts/generate-sounds.js",
@@ -184,14 +194,15 @@
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
-    "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^3.2.1",
-    "typescript": "^5.4.0",
     "@types/qrcode": "^1.5.5",
+    "@types/vscode": "^1.85.0",
     "@types/ws": "^8.5.12",
-    "esbuild": "^0.24.0"
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.4.0"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.352",
     "qrcode": "^1.5.4",
     "ws": "^8.18.0"
   }

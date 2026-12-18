@@ -35,7 +35,9 @@ A single approval can fire both `PermissionRequest` and `Notification`, so event
 
 ## Remote: follow Claude from your phone (preview)
 
-Pair your phone with a QR code and watch your Claude Code sessions live: prompts, answers, tool calls and results. When Claude asks for permission, **Allow** or **Deny** it from the phone (the VS Code dialog still works: whichever answers first wins). Push notifications tell you when Claude needs you or finishes while you're away from VS Code.
+Pair your phone with a QR code and watch your Claude Code sessions live: prompts, answers, tool calls and results. When Claude asks for permission, **Allow** or **Deny** it from the phone (the VS Code dialog still works: whichever answers first wins). Push notifications tell you when Claude needs you or finishes while you're away from VS Code. You can also **send messages** to continue a session, or **start a new session** in one of the window's folders, right from the phone.
+
+> Sessions continued from the phone run in a separate Claude Code process (Agent SDK) on this computer. The VS Code panel doesn't see those turns live: reopen the session from the panel's history to continue it there. Avoid typing in the same session on both sides at once, since that splits the conversation (the app warns you).
 
 1. Host a relay ([instructions](https://github.com/Miguel-Silva-Alves/vscode-claude-sound-notifier/tree/main/relay)), or use one you trust. It only ever sees encrypted data.
 2. Run **Claude Remote: Pair Phone**, enter the relay's `https://` URL, and scan the QR code with your phone's camera.
@@ -48,6 +50,8 @@ Pair your phone with a QR code and watch your Claude Code sessions live: prompts
 | `claudeSoundNotifier.remote.approvals` | Send permission requests to the phone (default `true`) |
 | `claudeSoundNotifier.remote.approvalTimeout` | Seconds a request stays answerable from the phone (default `300`) |
 | `claudeSoundNotifier.remote.pushWhenFocused` | Also push while this VS Code window is focused (default `false`) |
+| `claudeSoundNotifier.remote.allowPrompts` | Let paired phones send messages to Claude (default `true`) |
+| `claudeSoundNotifier.remote.claudePath` | Claude Code executable for phone-driven sessions. Empty: the Claude Code extension's binary or the `claude` CLI |
 
 Only sessions inside the window's workspace folders are shared, unless `claudeSoundNotifier.scope` is `all`. **Claude Remote: Unpair All Devices** revokes every phone.
 

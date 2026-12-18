@@ -90,6 +90,8 @@ function deviceName() {
 
 /** Set when the app is opened from a notification: open that session once it is listed. */
 let pendingOpen = null;
+/** clientId -> { text, isNew, folder, restore } for messages waiting for prompt_ack */
+const pendingPrompts = new Map();
 
 /** room -> Connection */
 const connections = new Map();
@@ -208,7 +210,7 @@ class Connection {
         void this.sendPushSubscription();
         break;
       case 'state':
-        this.windows.set(hostId, { window: body.window, sessions: body.sessions || [] });
+        this.windows.set(hostId, { window: body.window, sessions: body.sessions || [], folders: body.folders || [], canPrompt: !!body.canPrompt });
         if (pendingOpen && pendingOpen.room === this.host.room) {
           const session = body.sessions?.find((s) => s.id === pendingOpen.sessionId);
           if (session) {
@@ -218,6 +220,7 @@ class Connection {
           }
         }
         if (!ui.session) render();
+        else renderComposer();
         break;
       case 'entries':
         if (ui.session && ui.session.room === this.host.room && ui.session.sessionId === body.sessionId) {
@@ -227,6 +230,40 @@ class Connection {
       case 'event':
         onClaudeEvent(this, hostId, body);
         break;
+      case 'prompt_ack': {
+        const pending = pendingPrompts.get(body.clientId);
+        if (!pending) break;
+        pendingPrompts.delete(body.clientId);
+        if (body.error) {
+          toast(body.error, 'error');
+          if (pending.restore) pending.restore();
+          break;
+        }
+        if (pending.isNew && body.sessionId) {
+          const session = this.windows.get(hostId)?.sessions.find((x) => x.id === body.sessionId) || {
+            id: body.sessionId,
+            title: pending.text.slice(0, 80),
+            project: pending.folder.split(/[\\/]/).pop(),
+            updatedAt: Date.now(),
+            live: 'running',
+          };
+          openSession(this, hostId, session, true);
+        }
+        renderComposer();
+        break;
+      }
+      case 'live': {
+        const w = this.windows.get(hostId);
+        const session = w?.sessions.find((x) => x.id === body.sessionId);
+        if (session) session.live = body.state === 'closed' ? undefined : body.state;
+        if (body.error) toast(`Claude: ${body.error}`, 'error');
+        if (body.state === 'idle' && document.hidden === false && ui.session?.sessionId !== body.sessionId) {
+          toast(`Claude finished — ${session?.title || 'session'}`, 'ok');
+        }
+        if (ui.session?.sessionId === body.sessionId) renderComposer();
+        else if (!ui.session) render();
+        break;
+      }
       case 'approval':
         if (!this.approvals.has(body.approval.requestId)) {
           this.approvals.set(body.approval.requestId, { approval: body.approval, hostId });
@@ -468,7 +505,7 @@ function renderConnDot() {
 
 function render() {
   renderConnDot();
-  if (ui.session) return; // The session view updates incrementally.
+  if (ui.session || ui.newSession) return; // Those views update themselves.
   $('back').hidden = true;
   $('title').textContent = 'Claude Remote';
   const view = $('view');
@@ -490,6 +527,13 @@ function render() {
       for (const s of w.sessions) sessions.push({ ...s, hostId, window: w.window });
     }
     sessions.sort((a, b) => b.updatedAt - a.updatedAt);
+    const promptable = [...(conn?.windows ?? [])].filter(([, w]) => w.canPrompt && w.folders.length);
+    const newButtons = promptable
+      .map(
+        ([hostId, w]) =>
+          `<button class="link new-session" data-room="${esc(host.room)}" data-host="${esc(hostId)}">+ New session${promptable.length > 1 ? ` (${esc(w.window.split(' · ').pop())})` : ''}</button>`,
+      )
+      .join('');
     const status = !host.paired ? 'pairing…' : conn?.status === 'online' ? (conn.windows.size ? `${conn.windows.size} window(s) open` : 'VS Code is closed') : 'offline';
     const items = sessions.length
       ? sessions
@@ -497,7 +541,7 @@ function render() {
             (s) => `
           <li><button class="session" data-room="${esc(host.room)}" data-host="${esc(s.hostId)}" data-id="${esc(s.id)}">
             <span class="s-title">${esc(s.title)}</span>
-            <span class="s-meta">${esc(s.project)} · ${ago(s.updatedAt)}</span>
+            <span class="s-meta">${s.live && s.live !== 'idle' ? '<span class="live-dot"></span>' : ''}${esc(s.project)} · ${ago(s.updatedAt)}${s.live ? ` · ${esc(LIVE_TEXT[s.live] || s.live)}` : ''}</span>
           </button></li>`,
           )
           .join('')
@@ -509,6 +553,7 @@ function render() {
           <button class="link forget" data-room="${esc(host.room)}">Forget</button>
         </div>
         <ul class="sessions">${items}</ul>
+        ${newButtons ? `<div class="new-row">${newButtons}</div>` : ''}
       </section>`;
   });
 
@@ -531,16 +576,122 @@ function render() {
     }),
   );
   $('enable-notif')?.addEventListener('click', () => enableNotifications());
+  view.querySelectorAll('.new-session').forEach((btn) =>
+    btn.addEventListener('click', () => openNewSession(connections.get(btn.dataset.room), btn.dataset.host)),
+  );
 }
 
-function openSession(conn, hostId, session) {
+const LIVE_TEXT = {
+  starting: 'starting…',
+  running: 'working…',
+  requires_action: 'waiting for approval',
+  idle: 'ready',
+};
+
+function currentSession() {
+  if (!ui.session) return null;
+  return connections.get(ui.session.room)?.windows.get(ui.session.hostId)?.sessions.find((s) => s.id === ui.session.sessionId) || null;
+}
+
+function openSession(conn, hostId, session, replaceHistory = false) {
+  ui.newSession = false;
   ui.session = { room: conn.host.room, hostId, sessionId: session.id, title: session.title };
   ui.entries = [];
   $('back').hidden = false;
   $('title').textContent = session.title;
-  $('view').innerHTML = `<div id="entries" class="entries"><p class="muted center">Loading…</p></div>`;
+  $('view').innerHTML = `<div id="entries" class="entries"><p class="muted center">Loading…</p></div><div id="composer"></div>`;
   conn.send({ type: 'subscribe', sessionId: session.id }, hostId);
-  history.pushState({ session: true }, '');
+  if (replaceHistory && history.state?.session) history.replaceState({ session: true }, '');
+  else history.pushState({ session: true }, '');
+  renderComposer();
+}
+
+/** The message box under a session, or in the "new session" screen. */
+function renderComposer() {
+  const box = $('composer');
+  if (!box || !ui.session) return;
+  const conn = connections.get(ui.session.room);
+  const w = conn?.windows.get(ui.session.hostId);
+  if (!w?.canPrompt) {
+    box.innerHTML = w ? `<p class="muted small center">Sending messages is turned off on this computer.</p>` : '';
+    return;
+  }
+  const session = currentSession();
+  const live = session?.live;
+  const busy = live === 'running' || live === 'starting' || live === 'requires_action';
+  const sending = [...pendingPrompts.values()].some((p) => p.sessionId === ui.session.sessionId);
+  const keep = box.querySelector('textarea')?.value ?? '';
+  box.innerHTML = `
+    <div class="c-status muted small">${live ? `<span class="live-dot ${busy ? '' : 'idle'}"></span>Claude ${esc(LIVE_TEXT[live] || live)}` : 'Continue this session from your phone'}</div>
+    <div class="c-row">
+      <textarea rows="1" placeholder="${busy ? 'Queue a message…' : 'Message Claude…'}"></textarea>
+      ${busy ? '<button class="stop" title="Stop">■</button>' : ''}
+      <button class="send" ${sending ? 'disabled' : ''}>${sending ? '…' : '↑'}</button>
+    </div>`;
+  const ta = box.querySelector('textarea');
+  ta.value = keep;
+  autoGrow(ta);
+  ta.addEventListener('input', () => autoGrow(ta));
+  box.querySelector('.send').addEventListener('click', () => sendPrompt(ta));
+  box.querySelector('.stop')?.addEventListener('click', () => {
+    conn.send({ type: 'interrupt', sessionId: ui.session.sessionId }, ui.session.hostId);
+    toast('Stopping…');
+  });
+}
+
+function autoGrow(ta) {
+  ta.style.height = 'auto';
+  ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`;
+}
+
+function sendPrompt(ta) {
+  const text = ta.value.trim();
+  if (!text || !ui.session) return;
+  const conn = connections.get(ui.session.room);
+  const session = currentSession();
+  // A session someone is typing in on the computer would fork if we continue it here too.
+  if (!session?.live && session && Date.now() - session.updatedAt < 120_000) {
+    const ok = confirm(
+      'This session was active on the computer in the last couple of minutes. If it is still open in the VS Code panel, continuing it here will split the conversation. Send anyway?',
+    );
+    if (!ok) return;
+  }
+  const clientId = Math.random().toString(36).slice(2);
+  pendingPrompts.set(clientId, { text, isNew: false, sessionId: ui.session.sessionId, restore: () => (ta.value = text) });
+  ta.value = '';
+  conn.send({ type: 'prompt', clientId, text, sessionId: ui.session.sessionId }, ui.session.hostId);
+  renderComposer();
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function openNewSession(conn, hostId) {
+  const w = conn?.windows.get(hostId);
+  if (!w) return;
+  ui.session = null;
+  ui.newSession = true;
+  $('back').hidden = false;
+  $('title').textContent = 'New session';
+  history.pushState({ session: true, newSession: true }, '');
+  const options = w.folders.map((f) => `<option value="${esc(f)}">${esc(f.split(/[\\/]/).pop())}</option>`).join('');
+  $('view').innerHTML = `
+    <section class="new-session-view">
+      <label class="muted small">Folder</label>
+      <select id="ns-folder">${options}</select>
+      <label class="muted small">What should Claude do?</label>
+      <textarea id="ns-text" rows="5" placeholder="Describe the task…"></textarea>
+      <button id="ns-go" class="wide">Start</button>
+      <p class="muted small">Runs Claude Code on ${esc(w.window)}. You approve each sensitive action here.</p>
+    </section>`;
+  $('ns-go').addEventListener('click', () => {
+    const text = $('ns-text').value.trim();
+    if (!text) return;
+    const folder = $('ns-folder').value;
+    const clientId = Math.random().toString(36).slice(2);
+    pendingPrompts.set(clientId, { text, isNew: true, folder, restore: () => ($('ns-go') && ($('ns-go').disabled = false)) });
+    $('ns-go').disabled = true;
+    $('ns-go').textContent = 'Starting…';
+    conn.send({ type: 'prompt', clientId, text, cwd: folder }, hostId);
+  });
 }
 
 function closeSessionSilently() {
@@ -549,7 +700,11 @@ function closeSessionSilently() {
 }
 
 function closeSession() {
-  if (!ui.session) return;
+  if (!ui.session) {
+    ui.newSession = false;
+    render();
+    return;
+  }
   connections.get(ui.session.room)?.send({ type: 'unsubscribe' }, ui.session.hostId);
   ui.session = null;
   ui.entries = [];
