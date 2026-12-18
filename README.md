@@ -1,104 +1,43 @@
-# Sound Notifier for Claude Code
+# Claude Sound Notifier + Claude Remote
 
-[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/masdeveloper.vscode-claude-sound-notifier?label=VS%20Code%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier)
-[![Installs](https://img.shields.io/visual-studio-marketplace/i/masdeveloper.vscode-claude-sound-notifier)](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier)
+Monorepo for the [Sound Notifier for Claude Code](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier) VS Code extension and its remote companion: follow your Claude Code sessions from your phone.
 
-A VS Code extension that plays a sound when **Claude Code needs your approval** or **finishes a response**, so you can switch to something else while it works.
+| Folder | What it is |
+| --- | --- |
+| [`extension/`](extension) | The VS Code extension: sounds, hooks, and the remote client (pairing QR code, session streaming) |
+| [`relay/`](relay) | Self-hostable WebSocket relay. Forwards encrypted messages and serves the phone app |
+| [`app/`](app) | The phone app: a PWA in plain JavaScript, no build step |
+| [`protocol/`](protocol) | Crypto and message types shared by the extension and the app |
 
-- 🔔 **Approval needed**: two rising notes when Claude is waiting on a permission prompt
-- ✅ **Done**: a short arpeggio when Claude finishes its turn
-- 💤 **Idle** (optional): a soft tap when Claude has been waiting for your input for a while
-- 🪟 **Window-aware**: each VS Code window only reacts to Claude sessions inside its own workspace
-- 🔇 **One-click mute** from the status bar
-- 🎵 Built-in sounds are synthesized in code (no third-party audio), or use your own `.wav`
-
-Works with both the Claude Code VS Code extension and the `claude` CLI, on Linux, macOS and Windows.
-
-## How it works
-
-Claude Code doesn't expose an API to other extensions, but it does run **[hooks](https://docs.claude.com/en/docs/claude-code/hooks)** (shell commands) on lifecycle events. The extension uses them as a bridge:
+## How remote works
 
 ```mermaid
 flowchart LR
-    A[Claude Code<br/>VS Code or CLI] -- "Stop / PermissionRequest / Notification<br/>JSON on stdin" --> B[hook.js]
-    B -- "atomic write" --> C[(~/.claude/claude-sound-notifier/events/*.json)]
-    C -- "fs.watch" --> D[VS Code extension]
-    D -- "paplay / afplay / PowerShell" --> E((🔊))
+    T[(~/.claude/projects/*.jsonl<br/>session transcripts)] -- tail --> E[VS Code extension]
+    H[Claude hooks] -- events --> E
+    E -- "wss, E2E encrypted" --> R[Relay<br/>self-hosted]
+    R -- "wss, E2E encrypted" --> P[Phone app<br/>PWA served by the relay]
 ```
 
-1. **Hook registration**: on first run the extension offers to add three hooks to `~/.claude/settings.json` (`Stop`, `PermissionRequest`, `Notification`). Existing hooks are preserved and a backup is written to `settings.json.bak-sound-notifier`.
-2. **Event capture**: `hook.js` reads the hook payload from stdin and writes it to the events folder (write-to-temp, then rename, so readers never see partial files). It never prints or fails loudly, so it can't interfere with Claude.
-3. **Routing**: every open VS Code window watches the folder. A window only handles events whose `cwd` is inside one of its workspace folders, and **claims** an event with an atomic `rename`, so the sound plays exactly once even with several windows open.
-4. **Playback**: the extension host has no audio API, so sounds are played through the OS's own player: `paplay` → `pw-play` → `aplay` on Linux, `afplay` on macOS, `System.Media.SoundPlayer` on Windows.
-
-A single approval can fire both `PermissionRequest` and `Notification`, so events are debounced per category.
-
-## Requirements
-
-- Claude Code (VS Code extension or CLI)
-- `node` on your `PATH` (it runs the hook script)
-- Linux only: `paplay`, `pw-play` or `aplay` (preinstalled on most desktops)
-
-## Usage
-
-1. Install the extension from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=masdeveloper.vscode-claude-sound-notifier) (or run `code --install-extension masdeveloper.vscode-claude-sound-notifier`) and click **Install** on the prompt, or run **Claude Sound: Install Claude Code Hooks** from the Command Palette.
-2. Restart any running Claude Code sessions so they load the new hooks.
-3. Run **Claude Sound: Test Sounds** to check your audio.
-
-| Command | What it does |
-| --- | --- |
-| `Claude Sound: Install Claude Code Hooks` | Adds the hooks to `~/.claude/settings.json` |
-| `Claude Sound: Uninstall Claude Code Hooks` | Removes only this extension's hooks |
-| `Claude Sound: Toggle Mute` | Mutes/unmutes (also: click the 🔔 in the status bar) |
-| `Claude Sound: Test Sounds` | Plays every sound once |
-
-## Settings
-
-| Setting | Default | Description |
-| --- | --- | --- |
-| `claudeSoundNotifier.enabled` | `true` | Master switch |
-| `claudeSoundNotifier.volume` | `70` | 0–100 (not supported on Windows or `aplay`) |
-| `claudeSoundNotifier.repeat` | `1` | How many times each sound plays per event (1–10) |
-| `claudeSoundNotifier.scope` | `workspace` | `workspace`: only sessions in this window's folders. `all`: every session on the machine |
-| `claudeSoundNotifier.onlyWhenWindowUnfocused` | `false` | Stay quiet while you're looking at VS Code |
-| `claudeSoundNotifier.permission.enabled` / `.sound` | `true` / `default` | Approval-needed sound |
-| `claudeSoundNotifier.done.enabled` / `.sound` | `true` / `default` | Response-finished sound |
-| `claudeSoundNotifier.idle.enabled` / `.sound` | `false` / `default` | Waiting-for-input sound |
-
-`*.sound` accepts `default`, `none`, or a path to a `.wav` file (`~` is expanded).
+1. **Pairing**: `Claude Remote: Pair Phone` shows a QR code. It holds the relay URL, a room id, the computer's public key and a one-time secret, all in the URL fragment, which the browser never sends to a server.
+2. **Keys**: the phone creates its own P-256 key pair and proves it scanned the QR with an HMAC of its key using the one-time secret. Both sides derive an AES-256-GCM key (ECDH + HKDF). Messages carry a timestamp and nonce, so replays are rejected.
+3. **Relay**: it only sees room ids and ciphertext. It can't read prompts, code or output, and it can't forge messages.
+4. **Sessions**: the extension reads Claude Code's transcripts, so it works with the VS Code panel and the CLI alike, and streams new entries to the phone.
+5. **Approvals**: the `PermissionRequest` hook writes the request and waits for an answer file. The extension sends the request to the phone and writes the phone's **Allow**/**Deny**. In the VS Code panel the normal dialog appears at the same time, and whichever answers first wins. If no window picks the request up within 2 s, or no phone is paired, the hook steps aside.
+6. **Push**: each relay generates its own VAPID keys, so no Firebase or OneSignal account is needed. The extension seals the notification text with the phone's key, and the app's service worker decrypts it, so the relay and the push service only carry ciphertext.
 
 ## Development
 
 ```bash
 npm install
-npm run compile      # or: npm run watch
-npm run sounds       # regenerate media/*.wav
+npm run build                      # typecheck + bundle the extension
+PORT=8787 npm run relay            # relay + app on http://localhost:8787
 ```
 
-Press **F5** in VS Code to launch an Extension Development Host. To build a `.vsix`:
+Press **F5** to launch the extension. Phones require **HTTPS** for the app's encryption, so to test on a real phone, expose the relay with a tunnel (`cloudflared tunnel --url http://localhost:8787`, `ngrok http 8787`…) and use the https URL as `claudeSoundNotifier.remote.relayUrl`.
 
-```bash
-npm run package
-code --install-extension vscode-claude-sound-notifier-0.2.0.vsix
-```
+## Roadmap
 
-### Project layout
-
-```
-src/
-  extension.ts      activation, commands, status bar, event → sound routing
-  eventWatcher.ts   watches the events folder; claims events atomically across windows
-  hookInstaller.ts  safely merges/removes hooks in ~/.claude/settings.json
-  soundPlayer.ts    cross-platform playback via the OS's audio CLI
-  paths.ts          shared file locations
-resources/hook.js   the script Claude Code runs on each hook
-scripts/generate-sounds.js  synthesizes the built-in WAV files
-```
-
-## Uninstalling
-
-Removing the extension cleans up after itself: the next time VS Code starts, it removes this extension's hooks from `~/.claude/settings.json` and deletes `~/.claude/claude-sound-notifier`. To stop the sounds without uninstalling, run **Claude Sound: Uninstall Claude Code Hooks**.
-
-## License
-
-MIT. Not affiliated with or endorsed by Anthropic.
+- [x] Phase 1: relay, QR pairing, E2E encryption, live session view
+- [x] Phase 2: approve or deny permission requests from the phone, Web Push notifications
+- [ ] Phase 3: send prompts from the phone (sessions driven by the Claude Agent SDK)

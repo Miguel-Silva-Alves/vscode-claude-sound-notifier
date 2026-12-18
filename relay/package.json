@@ -1,0 +1,19 @@
+{
+  "name": "@claude-remote/relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hostable WebSocket relay for Claude Remote. Forwards end-to-end encrypted messages between VS Code and your phone, and serves the phone app.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

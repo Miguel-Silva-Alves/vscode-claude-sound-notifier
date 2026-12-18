@@ -10,6 +10,10 @@ export interface ClaudeHookEvent {
   cwd: string;
   sessionId?: string;
   timestamp: number;
+  /** PermissionRequest only, when the hook is waiting for a remote decision. */
+  requestId?: string;
+  hookPid?: number;
+  toolInput?: Record<string, unknown>;
 }
 
 /** Events older than this are not worth a sound (e.g. written while VS Code was closed). */

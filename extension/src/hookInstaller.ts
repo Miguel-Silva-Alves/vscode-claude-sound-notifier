@@ -19,10 +19,11 @@ interface HookMatcher {
 type HooksConfig = Record<string, HookMatcher[]>;
 
 /** Claude Code events we listen to. PermissionRequest and Notification can both fire for one prompt; the extension debounces. */
-const HOOK_EVENTS: { event: string; matcher?: string }[] = [
-  { event: 'Stop' },
-  { event: 'PermissionRequest' },
-  { event: 'Notification', matcher: 'permission_prompt|idle_prompt' },
+const HOOK_EVENTS: { event: string; matcher?: string; timeout: number }[] = [
+  { event: 'Stop', timeout: 5 },
+  // Long timeout: with remote approvals the hook waits for an answer from the phone.
+  { event: 'PermissionRequest', timeout: 600 },
+  { event: 'Notification', matcher: 'permission_prompt|idle_prompt', timeout: 5 },
 ];
 
 function hookCommand(): string {
@@ -84,14 +85,27 @@ export function areHooksInstalled(): boolean {
   }
 }
 
+/** True when our hooks are installed but with an older configuration (e.g. a shorter timeout). */
+export function hooksNeedUpgrade(): boolean {
+  try {
+    const hooks = (readSettings().hooks ?? {}) as HooksConfig;
+    return HOOK_EVENTS.some(({ event, timeout }) => {
+      const ours = hooks[event]?.find(isOurs);
+      return ours !== undefined && ours.hooks.some((h) => h.command?.includes(HOOK_MARKER) && h.timeout !== timeout);
+    });
+  } catch {
+    return false;
+  }
+}
+
 export function installHooks(extensionPath: string): void {
   syncHookScript(extensionPath);
   const settings = readSettings();
   const hooks = withoutOurHooks((settings.hooks ?? {}) as HooksConfig);
-  for (const { event, matcher } of HOOK_EVENTS) {
+  for (const { event, matcher, timeout } of HOOK_EVENTS) {
     const entry: HookMatcher = {
       ...(matcher ? { matcher } : {}),
-      hooks: [{ type: 'command', command: hookCommand(), timeout: 5 }],
+      hooks: [{ type: 'command', command: hookCommand(), timeout }],
     };
     hooks[event] = [...(hooks[event] ?? []), entry];
   }

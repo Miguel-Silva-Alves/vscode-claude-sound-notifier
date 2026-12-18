@@ -1,0 +1,20 @@
+# Changelog
+
+## Unreleased
+
+- Remote (preview): pair your phone with a QR code (**Claude Remote: Pair Phone**) and follow your Claude Code sessions live through a self-hosted, end-to-end encrypted relay.
+- Approval-needed / finished / idle events are also sent to paired phones.
+- Remote approvals: answer Claude's permission requests (**Allow** / **Deny**) from the phone. The `PermissionRequest` hook timeout is raised to 600 s, and existing installs are updated automatically.
+- Push notifications through the relay (Web Push, end-to-end encrypted), sent while you're away from VS Code.
+- The extension is now bundled with esbuild.
+
+## 0.2.0
+
+- New `claudeSoundNotifier.repeat` setting to play each sound several times per event.
+- Uninstalling the extension now removes its hooks from `~/.claude/settings.json` and deletes its data folder.
+- Added an extension icon.
+- Removed the unrelated "Notebooks" Marketplace category.
+
+## 0.1.0
+
+- Initial release: sounds for approval prompts, finished responses and idle prompts, a workspace-aware event router, a status bar mute toggle, and hook install/uninstall commands.

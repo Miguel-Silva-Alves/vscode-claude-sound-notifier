@@ -1,0 +1,198 @@
+{
+  "name": "vscode-claude-sound-notifier",
+  "displayName": "Sound Notifier for Claude Code",
+  "description": "Plays a sound when Claude Code needs your approval or finishes a response, and lets you follow your sessions from your phone.",
+  "version": "0.2.0",
+  "publisher": "masdeveloper",
+  "icon": "images/icon.png",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Miguel-Silva-Alves/vscode-claude-sound-notifier.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Miguel-Silva-Alves/vscode-claude-sound-notifier/issues"
+  },
+  "homepage": "https://github.com/Miguel-Silva-Alves/vscode-claude-sound-notifier#readme",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "claude",
+    "claude code",
+    "ai",
+    "sound",
+    "notification",
+    "hooks",
+    "remote",
+    "mobile"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeSoundNotifier.installHooks",
+        "title": "Install Claude Code Hooks",
+        "category": "Claude Sound"
+      },
+      {
+        "command": "claudeSoundNotifier.uninstallHooks",
+        "title": "Uninstall Claude Code Hooks",
+        "category": "Claude Sound"
+      },
+      {
+        "command": "claudeSoundNotifier.toggleMute",
+        "title": "Toggle Mute",
+        "category": "Claude Sound"
+      },
+      {
+        "command": "claudeSoundNotifier.testSounds",
+        "title": "Test Sounds",
+        "category": "Claude Sound"
+      },
+      {
+        "command": "claudeSoundNotifier.remote.pair",
+        "title": "Pair Phone (Remote)",
+        "category": "Claude Remote"
+      },
+      {
+        "command": "claudeSoundNotifier.remote.unpairAll",
+        "title": "Unpair All Devices",
+        "category": "Claude Remote"
+      },
+      {
+        "command": "claudeSoundNotifier.remote.menu",
+        "title": "Remote Menu",
+        "category": "Claude Remote"
+      }
+    ],
+    "configuration": {
+      "title": "Sound Notifier for Claude Code",
+      "properties": {
+        "claudeSoundNotifier.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Play sounds for Claude Code events."
+        },
+        "claudeSoundNotifier.volume": {
+          "type": "number",
+          "default": 70,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Playback volume (0-100). Ignored on Windows and when falling back to aplay."
+        },
+        "claudeSoundNotifier.repeat": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 10,
+          "description": "How many times each sound plays per event."
+        },
+        "claudeSoundNotifier.scope": {
+          "type": "string",
+          "enum": [
+            "workspace",
+            "all"
+          ],
+          "enumDescriptions": [
+            "Only react to Claude sessions running inside this window's workspace folders.",
+            "React to every Claude session on this machine, including terminal sessions elsewhere."
+          ],
+          "default": "workspace",
+          "description": "Which Claude Code sessions this window reacts to."
+        },
+        "claudeSoundNotifier.onlyWhenWindowUnfocused": {
+          "type": "boolean",
+          "default": false,
+          "description": "Only play sounds when this VS Code window is not focused."
+        },
+        "claudeSoundNotifier.permission.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Play a sound when Claude is waiting for your approval."
+        },
+        "claudeSoundNotifier.permission.sound": {
+          "type": "string",
+          "default": "default",
+          "description": "\"default\" for the built-in sound, or an absolute path to a .wav file."
+        },
+        "claudeSoundNotifier.done.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Play a sound when Claude finishes a response."
+        },
+        "claudeSoundNotifier.done.sound": {
+          "type": "string",
+          "default": "default",
+          "description": "\"default\" for the built-in sound, or an absolute path to a .wav file."
+        },
+        "claudeSoundNotifier.idle.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Play a sound when Claude has been waiting for your input for a while."
+        },
+        "claudeSoundNotifier.idle.sound": {
+          "type": "string",
+          "default": "default",
+          "description": "\"default\" for the built-in sound, or an absolute path to a .wav file."
+        },
+        "claudeSoundNotifier.remote.relayUrl": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "`https://` address of your Claude Remote relay server. It forwards end-to-end encrypted messages between VS Code and your phone and serves the phone app. See the relay folder of the repository to host your own."
+        },
+        "claudeSoundNotifier.remote.relayToken": {
+          "type": "string",
+          "default": "",
+          "description": "Access token, if your relay requires one (RELAY_TOKEN on the server). It is included in the pairing QR code."
+        },
+        "claudeSoundNotifier.remote.approvals": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Send permission requests to your paired phone so you can **Allow** or **Deny** them there. The VS Code dialog stays available: whichever answers first wins."
+        },
+        "claudeSoundNotifier.remote.approvalTimeout": {
+          "type": "integer",
+          "default": 300,
+          "minimum": 30,
+          "maximum": 590,
+          "description": "Seconds a permission request stays answerable from the phone."
+        },
+        "claudeSoundNotifier.remote.pushWhenFocused": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also send push notifications while this VS Code window is focused (by default they are sent only when you are away from it)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "vscode:uninstall": "node ./out/uninstall.js",
+    "typecheck": "tsc -p ./ --noEmit",
+    "bundle": "esbuild src/extension.ts src/uninstall.ts --bundle --platform=node --format=cjs --target=node18 --outdir=out --external:vscode --external:bufferutil --external:utf-8-validate --sourcemap",
+    "compile": "npm run typecheck && npm run bundle",
+    "watch": "npm run bundle -- --watch",
+    "sounds": "node scripts/generate-sounds.js",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.1",
+    "typescript": "^5.4.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/ws": "^8.5.12",
+    "esbuild": "^0.24.0"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  }
+}

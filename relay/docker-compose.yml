@@ -1,0 +1,27 @@
+# Relay + automatic HTTPS (Let's Encrypt) with Caddy.
+# 1. Point a DNS record (e.g. relay.example.com) at this server, ports 80 and 443 open.
+# 2. DOMAIN=relay.example.com docker compose up -d
+# 3. In VS Code, set "claudeSoundNotifier.remote.relayUrl" to https://relay.example.com
+services:
+  relay:
+    build:
+      context: ..
+      dockerfile: relay/Dockerfile
+    restart: unless-stopped
+    environment:
+      - RELAY_TOKEN=${RELAY_TOKEN:-}
+      - VAPID_SUBJECT=https://${DOMAIN}
+    volumes:
+      - relay_data:/data
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN} --to relay:8787
+    volumes:
+      - caddy_data:/data
+volumes:
+  caddy_data:
+  relay_data:

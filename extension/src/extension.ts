@@ -1,7 +1,9 @@
+import './remote/webcrypto';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { ClaudeEventWatcher, ClaudeHookEvent } from './eventWatcher';
-import { areHooksInstalled, installHooks, syncHookScript, uninstallHooks } from './hookInstaller';
+import { areHooksInstalled, hooksNeedUpgrade, installHooks, syncHookScript, uninstallHooks } from './hookInstaller';
+import { RemoteManager } from './remote/remoteManager';
 import { SoundPlayer } from './soundPlayer';
 
 const CONFIG_SECTION = 'claudeSoundNotifier';
@@ -88,8 +90,14 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  const remote = new RemoteManager(() => config().get<string>('scope', 'workspace'));
+  void remote.init();
+
   const handleEvent = async (event: ClaudeHookEvent) => {
     const category = categorize(event);
+    if (category) {
+      remote.handleHookEvent(event, category);
+    }
     const cfg = config();
     if (!category || !cfg.get<boolean>('enabled', true) || !cfg.get<boolean>(`${category}.enabled`, true)) {
       return;
@@ -131,6 +139,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   context.subscriptions.push(
+    remote,
     statusBar,
     { dispose: () => watcher.dispose() },
     { dispose: () => clearTimeout(flashTimer) },
@@ -168,8 +177,15 @@ export function activate(context: vscode.ExtensionContext): void {
   statusBar.show();
 
   if (areHooksInstalled()) {
-    // Keep the copied hook script in sync with this version of the extension.
+    // Keep the copied hook script (and our hook entries) in sync with this version of the extension.
     syncHookScript(context.extensionPath);
+    if (hooksNeedUpgrade()) {
+      try {
+        installHooks(context.extensionPath);
+      } catch {
+        // settings.json unreadable: keep the old entries.
+      }
+    }
   } else if (!context.globalState.get<boolean>(DONT_ASK_KEY)) {
     vscode.window
       .showInformationMessage(
