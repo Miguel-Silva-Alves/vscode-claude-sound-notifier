@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import type { PermissionMode, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import { randomId } from '../../../protocol/index';
-import type { Approval } from '../../../protocol/index';
+import type { Approval, ApprovalQuestion } from '../../../protocol/index';
 import type { ClaudeHookEvent } from '../eventWatcher';
 import { APPROVALS_FLAG_PATH, NOTIFIER_DIR } from '../paths';
 import { readDevices, removeAllDevices } from './identity';
@@ -17,6 +17,24 @@ import { describeToolInput } from './sessions';
 
 const FLAG_REFRESH_MS = 30_000;
 const MAX_APPROVAL_INPUT = 3000;
+
+/** The choices of an AskUserQuestion call, checked and trimmed for the phone; undefined for other tools. */
+function questionsOf(toolName: string, input: Record<string, unknown>): ApprovalQuestion[] | undefined {
+  if (toolName !== 'AskUserQuestion' || !Array.isArray(input.questions)) {
+    return undefined;
+  }
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const questions = (input.questions as unknown[]).slice(0, 4).flatMap((raw) => {
+    const q = raw as Record<string, unknown>;
+    const question = str(q?.question, 500);
+    const options = (Array.isArray(q?.options) ? (q.options as unknown[]) : [])
+      .slice(0, 6)
+      .map((o) => ({ label: str((o as Record<string, unknown>)?.label, 120), description: str((o as Record<string, unknown>)?.description, 300) }))
+      .filter((o) => o.label);
+    return question ? [{ question, header: str(q.header, 40), options, multiSelect: q.multiSelect === true }] : [];
+  });
+  return questions.length > 0 ? questions : undefined;
+}
 
 const CONFIG_SECTION = 'claudeSoundNotifier.remote';
 
@@ -102,8 +120,9 @@ export class RemoteManager implements vscode.Disposable {
       toolName,
       input,
       expiresAt: Date.now() + timeoutSec * 1000,
+      questions: questionsOf(toolName, event.toolInput ?? {}),
     };
-    client.requestApproval(approval, event.hookPid, push);
+    client.requestApproval(approval, event.hookPid, push, event.toolInput);
     this.log(`Sent approval request for ${toolName} (${project}) to the phone.`);
   }
 
@@ -220,15 +239,17 @@ export class RemoteManager implements vscode.Disposable {
       toolName,
       input,
       expiresAt: Date.now() + timeoutSec * 1000,
+      questions: questionsOf(toolName, toolInput),
     };
     // A phone-driven session has nobody at the computer to answer: always push.
-    const behavior = await client.askApproval(approval, true, signal);
-    if (behavior === 'allow') {
-      return { behavior: 'allow' };
+    const decision = await client.askApproval(approval, true, signal, toolInput);
+    if (decision?.behavior === 'allow') {
+      return decision.updatedInput ? { behavior: 'allow', updatedInput: decision.updatedInput } : { behavior: 'allow' };
     }
+    const denied = approval.questions ? 'The user dismissed the question from their phone.' : 'The user denied this from their phone.';
     return {
       behavior: 'deny',
-      message: behavior === 'deny' ? 'The user denied this from their phone.' : 'Nobody answered this permission request from the phone in time.',
+      message: decision ? denied : 'Nobody answered this permission request from the phone in time.',
     };
   }
 

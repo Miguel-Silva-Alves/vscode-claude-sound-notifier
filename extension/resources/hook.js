@@ -70,6 +70,10 @@ function waitForDecision(requestId) {
       cleanup();
       if (response.behavior === 'allow' || response.behavior === 'deny') {
         const decision = { behavior: response.behavior };
+        // Answers to a question (AskUserQuestion) travel as the tool's new input.
+        if (response.behavior === 'allow' && response.updatedInput && typeof response.updatedInput === 'object') {
+          decision.updatedInput = response.updatedInput;
+        }
         if (response.behavior === 'deny') decision.message = String(response.message || 'Denied from the paired phone.');
         process.stdout.write(
           JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } }),

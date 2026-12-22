@@ -1,6 +1,6 @@
 // Minimal service worker: makes the app installable and lets the shell open offline.
 // Network first, so a relay update is picked up on the next load.
-const CACHE = 'claude-remote-v4';
+const CACHE = 'claude-remote-v5';
 const SHELL = ['/', '/index.html', '/app.js', '/style.css', '/protocol/index.js', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {

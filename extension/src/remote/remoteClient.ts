@@ -38,12 +38,41 @@ const MAX_PUSH_PAYLOAD = 3000;
 
 export type HostEvent = Extract<HostMessage, { type: 'event' }>;
 
+/** The phone's answer. `updatedInput` carries the answers to a question (AskUserQuestion). */
+export interface PhoneDecision {
+  behavior: 'allow' | 'deny';
+  updatedInput?: Record<string, unknown>;
+}
+
 interface PendingApproval {
   approval: Approval;
+  /** The tool's raw input: answers to questions are merged into it. */
+  toolInput?: Record<string, unknown>;
   /** Set for requests from the PermissionRequest hook. */
   hookPid?: number;
   /** Set for requests from a phone-driven session (Agent SDK canUseTool). */
-  resolve?: (behavior: 'allow' | 'deny' | undefined) => void;
+  resolve?: (decision: PhoneDecision | undefined) => void;
+}
+
+const MAX_ANSWER_CHARS = 2_000;
+
+/** Builds the tool input that answers `questions`, or undefined if the phone's answers do not fit them. */
+function answeredInput(
+  approval: Approval,
+  toolInput: Record<string, unknown> | undefined,
+  answers: unknown,
+): Record<string, unknown> | undefined {
+  if (!approval.questions || !toolInput || !answers || typeof answers !== 'object') {
+    return undefined;
+  }
+  const clean: Record<string, string> = {};
+  for (const q of approval.questions) {
+    const value = (answers as Record<string, unknown>)[q.question];
+    if (typeof value === 'string' && value.trim()) {
+      clean[q.question] = value.trim().slice(0, MAX_ANSWER_CHARS);
+    }
+  }
+  return Object.keys(clean).length > 0 ? { ...toolInput, answers: clean } : undefined;
 }
 
 /** What the client needs to drive sessions from the phone (see AgentSessions). */
@@ -58,6 +87,7 @@ const MAX_PROMPT_CHARS = 20_000;
 export interface HookResponse {
   behavior: 'allow' | 'deny' | 'pass';
   message?: string;
+  updatedInput?: Record<string, unknown>;
 }
 
 /** Answers a waiting PermissionRequest hook. 'pass' lets Claude Code ask as usual. */
@@ -214,10 +244,10 @@ export class RemoteClient extends EventEmitter {
   }
 
   /** Sends a permission request to the phones. The hook waits for the answer in a response file. */
-  requestApproval(approval: Approval, hookPid: number | undefined, push: boolean): void {
+  requestApproval(approval: Approval, hookPid: number | undefined, push: boolean, toolInput?: Record<string, unknown>): void {
     fs.mkdirSync(RESPONSES_DIR, { recursive: true });
     fs.writeFileSync(path.join(RESPONSES_DIR, `${approval.requestId}.pending`), JSON.stringify({ expiresAt: approval.expiresAt }));
-    this.approvals.set(approval.requestId, { approval, hookPid });
+    this.approvals.set(approval.requestId, { approval, hookPid, toolInput });
     for (const deviceId of this.onlineDevices) {
       void this.sendTo(deviceId, { type: 'approval', approval });
     }
@@ -252,9 +282,9 @@ export class RemoteClient extends EventEmitter {
   }
 
   /** For phone-driven sessions: resolves with the phone's answer, or undefined if it never came. */
-  askApproval(approval: Approval, push: boolean, signal: AbortSignal): Promise<'allow' | 'deny' | undefined> {
+  askApproval(approval: Approval, push: boolean, signal: AbortSignal, toolInput?: Record<string, unknown>): Promise<PhoneDecision | undefined> {
     return new Promise((resolve) => {
-      this.approvals.set(approval.requestId, { approval, resolve });
+      this.approvals.set(approval.requestId, { approval, resolve, toolInput });
       signal.addEventListener('abort', () => this.resolveApproval(approval.requestId, 'computer'), { once: true });
       for (const deviceId of this.onlineDevices) {
         void this.sendTo(deviceId, { type: 'approval', approval });
@@ -298,14 +328,14 @@ export class RemoteClient extends EventEmitter {
     }
   }
 
-  private resolveApproval(requestId: string, by: 'phone' | 'computer' | 'timeout', behavior?: 'allow' | 'deny'): void {
+  private resolveApproval(requestId: string, by: 'phone' | 'computer' | 'timeout', behavior?: 'allow' | 'deny', updatedInput?: Record<string, unknown>): void {
     const pending = this.approvals.get(requestId);
     if (!pending) {
       return;
     }
     this.approvals.delete(requestId);
     if (pending.resolve) {
-      pending.resolve(behavior);
+      pending.resolve(behavior ? { behavior, updatedInput } : undefined);
     } else if (by !== 'phone') {
       // The hook is gone or giving up: clean up what it would have removed.
       fs.rmSync(path.join(RESPONSES_DIR, `${requestId}.pending`), { force: true });
@@ -544,11 +574,19 @@ export class RemoteClient extends EventEmitter {
           return;
         }
         const name = this.identity?.devices.find((d) => d.id === from)?.name ?? 'phone';
+        const updatedInput = body.behavior === 'allow' ? answeredInput(pending.approval, pending.toolInput, body.answers) : undefined;
+        if (pending.approval.questions && body.behavior === 'allow' && !updatedInput) {
+          return; // A question needs at least one answer: wait for a valid one.
+        }
+        const message = pending.approval.questions
+          ? `The user dismissed the question from their phone (${name}).`
+          : `The user denied this from their phone (${name}).`;
         if (!pending.resolve) this.writeResponse(body.requestId, {
           behavior: body.behavior,
-          message: body.behavior === 'deny' ? `The user denied this from their phone (${name}).` : undefined,
+          message: body.behavior === 'deny' ? message : undefined,
+          updatedInput,
         });
-        this.resolveApproval(body.requestId, 'phone', body.behavior);
+        this.resolveApproval(body.requestId, 'phone', body.behavior, updatedInput);
         this.emit('decided', { approval: pending.approval, behavior: body.behavior, deviceName: name });
         return;
       }

@@ -134,13 +134,23 @@ export interface Approval {
   /** Human-readable summary of what the tool will do (command, file and diff…). */
   input: string;
   expiresAt: number;
+  /** Set when Claude asks the user to choose (AskUserQuestion): the phone answers instead of allow/deny. */
+  questions?: ApprovalQuestion[];
+}
+
+export interface ApprovalQuestion {
+  question: string;
+  header?: string;
+  options: { label: string; description?: string }[];
+  multiSelect?: boolean;
 }
 
 export type DeviceMessage =
   | { type: 'hello' }
   | { type: 'subscribe'; sessionId: string }
   | { type: 'unsubscribe' }
-  | { type: 'decision'; requestId: string; behavior: 'allow' | 'deny' }
+  /** `answers` (question text -> chosen label(s), comma-separated) answers an Approval with questions. */
+  | { type: 'decision'; requestId: string; behavior: 'allow' | 'deny'; answers?: Record<string, string> }
   | { type: 'push_subscription'; subscription: WebPushSubscription | null }
   /** Send a message to Claude. No sessionId: start a new session in `cwd` (one of the window's folders). */
   | { type: 'prompt'; clientId: string; text: string; sessionId?: string; cwd?: string }

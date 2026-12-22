@@ -327,13 +327,15 @@ class Connection {
     }
   }
 
-  async decide(requestId, behavior) {
+  async decide(requestId, behavior, answers) {
     const pending = this.approvals.get(requestId);
     if (!pending || pending.sending) return;
     pending.sending = behavior;
     renderApprovals();
-    await this.send({ type: 'decision', requestId, behavior }, pending.hostId);
-    toast(behavior === 'allow' ? `Allowed ${pending.approval.toolName}` : `Denied ${pending.approval.toolName}`, behavior === 'allow' ? 'ok' : 'warn');
+    await this.send({ type: 'decision', requestId, behavior, answers }, pending.hostId);
+    const what = pending.approval.questions ? 'question' : pending.approval.toolName;
+    const verb = pending.approval.questions ? (behavior === 'allow' ? 'Answered' : 'Dismissed') : behavior === 'allow' ? 'Allowed' : 'Denied';
+    toast(`${verb} ${what}`, behavior === 'allow' ? 'ok' : 'warn');
   }
 
   /** Pushes can only be signed by the relay that served this app (one VAPID key per subscription). */
@@ -475,6 +477,10 @@ async function enableNotifications() {
 
 // ---------- Approvals ----------
 
+/**
+ * Cards are kept across renders: rebuilding one would close the keyboard while the user types an
+ * answer, and lose the options they picked. A card is rebuilt only when its own state changes.
+ */
 function renderApprovals() {
   const box = $('approvals');
   const items = [];
@@ -482,26 +488,116 @@ function renderApprovals() {
     for (const [requestId, p] of conn.approvals) items.push({ conn, requestId, ...p });
   }
   items.sort((a, b) => a.approval.expiresAt - b.approval.expiresAt);
-  box.innerHTML = items
-    .map(
-      ({ conn, requestId, approval, sending }) => `
-    <section class="approval" data-room="${esc(conn.host.room)}" data-id="${esc(requestId)}">
-      <div class="a-head"><b>Claude wants to use ${esc(approval.toolName)}</b><span class="muted" data-expires="${approval.expiresAt}"></span></div>
-      <div class="muted small">${esc(conn.host.name)} · ${esc(approval.project)}</div>
+  const existing = new Map([...box.children].map((el) => [`${el.dataset.room}/${el.dataset.id}`, el]));
+  const wanted = items.map((item) => {
+    const key = `${item.conn.host.room}/${item.requestId}`;
+    let el = existing.get(key);
+    if (!el || el.dataset.sending !== String(item.sending || '')) el = approvalCard(item);
+    existing.delete(key);
+    return el;
+  });
+  for (const el of existing.values()) el.remove();
+  wanted.forEach((el, i) => {
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+  });
+  tickApprovals();
+}
+
+function approvalCard({ conn, requestId, approval, sending }) {
+  const el = document.createElement('section');
+  el.className = 'approval';
+  el.dataset.room = conn.host.room;
+  el.dataset.id = requestId;
+  el.dataset.sending = String(sending || '');
+  const head = `
+    <div class="a-head"><b>${approval.questions ? 'Claude has a question' : `Claude wants to use ${esc(approval.toolName)}`}</b><span class="muted" data-expires="${approval.expiresAt}"></span></div>
+    <div class="muted small">${esc(conn.host.name)} · ${esc(approval.project)}</div>`;
+  if (!approval.questions) {
+    el.innerHTML = `${head}
       <pre>${esc(approval.input)}</pre>
       <div class="a-actions">
         <button class="deny" ${sending ? 'disabled' : ''}>${sending === 'deny' ? 'Denying…' : 'Deny'}</button>
         <button class="allow" ${sending ? 'disabled' : ''}>${sending === 'allow' ? 'Allowing…' : 'Allow'}</button>
-      </div>
-    </section>`,
-    )
-    .join('');
-  box.querySelectorAll('.approval').forEach((el) => {
-    const conn = connections.get(el.dataset.room);
-    el.querySelector('.allow').addEventListener('click', () => conn?.decide(el.dataset.id, 'allow'));
-    el.querySelector('.deny').addEventListener('click', () => conn?.decide(el.dataset.id, 'deny'));
+      </div>`;
+    el.querySelector('.allow').addEventListener('click', () => conn.decide(requestId, 'allow'));
+    el.querySelector('.deny').addEventListener('click', () => conn.decide(requestId, 'deny'));
+    return el;
+  }
+  // AskUserQuestion: one block per question, options as buttons, plus a free answer.
+  const picked = conn.approvals.get(requestId).picked || (conn.approvals.get(requestId).picked = {});
+  el.innerHTML = `${head}
+    ${approval.questions
+      .map(
+        (q, qi) => `
+      <div class="q" data-q="${qi}">
+        ${q.header ? `<div class="q-chip">${esc(q.header)}</div>` : ''}
+        <div class="q-text">${esc(q.question)}</div>
+        <div class="muted small">${q.multiSelect ? 'Pick one or more' : 'Pick one'}</div>
+        ${q.options
+          .map(
+            (o, oi) => `
+          <button class="q-opt" data-opt="${oi}" ${sending ? 'disabled' : ''}>
+            <b>${esc(o.label)}</b>${o.description ? `<span class="muted small">${esc(o.description)}</span>` : ''}
+          </button>`,
+          )
+          .join('')}
+        <textarea class="q-other" rows="1" placeholder="Or write your own answer…" ${sending ? 'disabled' : ''}></textarea>
+      </div>`,
+      )
+      .join('')}
+    <div class="a-actions">
+      <button class="deny" ${sending ? 'disabled' : ''}>${sending === 'deny' ? 'Dismissing…' : 'Dismiss'}</button>
+      <button class="allow" ${sending ? 'disabled' : ''}>${sending === 'allow' ? 'Sending…' : 'Send answer'}</button>
+    </div>`;
+  const send = el.querySelector('.allow');
+  const answers = () => {
+    const out = {};
+    approval.questions.forEach((q, qi) => {
+      const p = picked[qi] || { options: [], other: '' };
+      const labels = p.options.map((oi) => q.options[oi].label);
+      if (p.other.trim()) labels.push(p.other.trim());
+      if (labels.length) out[q.question] = labels.join(', ');
+    });
+    return out;
+  };
+  const sync = () => {
+    el.querySelectorAll('.q').forEach((qel) => {
+      const p = picked[qel.dataset.q] || { options: [] };
+      qel.querySelectorAll('.q-opt').forEach((b) => b.classList.toggle('picked', p.options.includes(Number(b.dataset.opt))));
+    });
+    // Every question needs an answer before sending.
+    if (!sending) send.disabled = Object.keys(answers()).length < approval.questions.length;
+  };
+  el.querySelectorAll('.q').forEach((qel) => {
+    const qi = Number(qel.dataset.q);
+    const q = approval.questions[qi];
+    const p = picked[qi] || (picked[qi] = { options: [], other: '' });
+    const other = qel.querySelector('.q-other');
+    other.value = p.other;
+    other.addEventListener('input', () => {
+      p.other = other.value;
+      autoGrow(other);
+      // A single-choice answer is either an option or your own text, not both.
+      if (!q.multiSelect && other.value.trim()) p.options = [];
+      sync();
+    });
+    qel.querySelectorAll('.q-opt').forEach((b) =>
+      b.addEventListener('click', () => {
+        const oi = Number(b.dataset.opt);
+        if (q.multiSelect) {
+          p.options = p.options.includes(oi) ? p.options.filter((x) => x !== oi) : [...p.options, oi];
+        } else {
+          p.options = p.options[0] === oi ? [] : [oi];
+          if (p.options.length) other.value = p.other = '';
+        }
+        sync();
+      }),
+    );
   });
-  tickApprovals();
+  send.addEventListener('click', () => conn.decide(requestId, 'allow', answers()));
+  el.querySelector('.deny').addEventListener('click', () => conn.decide(requestId, 'deny'));
+  sync();
+  return el;
 }
 
 function tickApprovals() {
@@ -653,37 +749,54 @@ function openSession(conn, hostId, session, replaceHistory = false) {
   renderComposer();
 }
 
-/** The message box under a session, or in the "new session" screen. */
+/**
+ * The message box under a session. It is built once per session and then only updated: replacing
+ * the textarea (as every session-list update did) closes the phone's keyboard and drops a word that
+ * autocorrect is still composing.
+ */
 function renderComposer() {
   const box = $('composer');
   if (!box || !ui.session) return;
   const conn = connections.get(ui.session.room);
   const w = conn?.windows.get(ui.session.hostId);
   if (!w?.canPrompt) {
-    box.innerHTML = w ? `<p class="muted small center">Sending messages is turned off on this computer.</p>` : '';
+    // Keep a half-written message: this also happens for a moment while reconnecting.
+    if (!box.querySelector('textarea')) box.innerHTML = w ? `<p class="muted small center">Sending messages is turned off on this computer.</p>` : '';
     return;
+  }
+  if (!box.querySelector('textarea')) {
+    box.innerHTML = `
+      <div class="c-status muted small"></div>
+      <div class="c-row">
+        <textarea rows="1"></textarea>
+        <button class="stop" title="Stop" hidden>■</button>
+        <button class="send"></button>
+      </div>`;
+    const ta = box.querySelector('textarea');
+    ta.addEventListener('input', () => autoGrow(ta));
+    box.querySelector('.send').addEventListener('click', () => sendPrompt(ta));
+    box.querySelector('.stop').addEventListener('click', () => {
+      const c = connections.get(ui.session.room);
+      c?.send({ type: 'interrupt', sessionId: ui.session.sessionId }, ui.session.hostId);
+      toast('Stopping…');
+    });
   }
   const session = currentSession();
   const live = session?.live;
   const busy = live === 'running' || live === 'starting' || live === 'requires_action';
   const sending = [...pendingPrompts.values()].some((p) => p.sessionId === ui.session.sessionId);
-  const keep = box.querySelector('textarea')?.value ?? '';
-  box.innerHTML = `
-    <div class="c-status muted small">${live ? `<span class="live-dot ${busy ? '' : 'idle'}"></span>Claude ${esc(LIVE_TEXT[live] || live)}` : 'Continue this session from your phone'}</div>
-    <div class="c-row">
-      <textarea rows="1" placeholder="${busy ? 'Queue a message…' : 'Message Claude…'}"></textarea>
-      ${busy ? '<button class="stop" title="Stop">■</button>' : ''}
-      <button class="send" ${sending ? 'disabled' : ''}>${sending ? '…' : '↑'}</button>
-    </div>`;
+  const status = live
+    ? `<span class="live-dot ${busy ? '' : 'idle'}"></span>Claude ${esc(LIVE_TEXT[live] || live)}`
+    : 'Continue this session from your phone';
+  const statusEl = box.querySelector('.c-status');
+  if (statusEl.innerHTML !== status) statusEl.innerHTML = status;
   const ta = box.querySelector('textarea');
-  ta.value = keep;
-  autoGrow(ta);
-  ta.addEventListener('input', () => autoGrow(ta));
-  box.querySelector('.send').addEventListener('click', () => sendPrompt(ta));
-  box.querySelector('.stop')?.addEventListener('click', () => {
-    conn.send({ type: 'interrupt', sessionId: ui.session.sessionId }, ui.session.hostId);
-    toast('Stopping…');
-  });
+  const placeholder = busy ? 'Queue a message…' : 'Message Claude…';
+  if (ta.placeholder !== placeholder) ta.placeholder = placeholder;
+  box.querySelector('.stop').hidden = !busy;
+  const send = box.querySelector('.send');
+  send.disabled = sending;
+  send.textContent = sending ? '…' : '↑';
 }
 
 function autoGrow(ta) {
@@ -706,6 +819,7 @@ function sendPrompt(ta) {
   const clientId = Math.random().toString(36).slice(2);
   pendingPrompts.set(clientId, { text, isNew: false, sessionId: ui.session.sessionId, restore: () => (ta.value = text) });
   ta.value = '';
+  autoGrow(ta);
   conn.send({ type: 'prompt', clientId, text, sessionId: ui.session.sessionId }, ui.session.hostId);
   renderComposer();
   window.scrollTo(0, document.body.scrollHeight);
