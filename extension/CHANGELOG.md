@@ -4,6 +4,7 @@
 
 - Questions with options (AskUserQuestion) can be answered from the phone: pick one or more options, or write your own answer. Before, the phone showed only Allow and Deny.
 - Phone app: the keyboard no longer closes while typing a message. The message box was rebuilt each time the session list updated, which also dropped a word that autocorrect was finishing.
+- Phone app: autocorrect, suggestions and automatic capitals are turned off in text fields, since messages to Claude are often code, paths and commands.
 
 ## 0.3.1
 

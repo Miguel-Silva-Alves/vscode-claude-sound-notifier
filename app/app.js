@@ -13,6 +13,11 @@ import {
 } from '/protocol/index.js';
 
 const STORE_KEY = 'claudeRemote.v1';
+/**
+ * No autocorrect, suggestions or auto-capitals in text fields: messages to Claude are often code,
+ * paths and commands, and accepting a suggestion made typing on the phone awkward.
+ */
+const NO_SUGGEST = 'autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"';
 const MAX_BACKOFF_MS = 30_000;
 
 // ---------- Storage ----------
@@ -541,7 +546,7 @@ function approvalCard({ conn, requestId, approval, sending }) {
           </button>`,
           )
           .join('')}
-        <textarea class="q-other" rows="1" placeholder="Or write your own answer…" ${sending ? 'disabled' : ''}></textarea>
+        <textarea class="q-other" rows="1" ${NO_SUGGEST} placeholder="Or write your own answer…" ${sending ? 'disabled' : ''}></textarea>
       </div>`,
       )
       .join('')}
@@ -768,7 +773,7 @@ function renderComposer() {
     box.innerHTML = `
       <div class="c-status muted small"></div>
       <div class="c-row">
-        <textarea rows="1"></textarea>
+        <textarea rows="1" ${NO_SUGGEST}></textarea>
         <button class="stop" title="Stop" hidden>■</button>
         <button class="send"></button>
       </div>`;
@@ -839,7 +844,7 @@ function openNewSession(conn, hostId) {
       <label class="muted small">Folder</label>
       <select id="ns-folder">${options}</select>
       <label class="muted small">What should Claude do?</label>
-      <textarea id="ns-text" rows="5" placeholder="Describe the task…"></textarea>
+      <textarea id="ns-text" rows="5" ${NO_SUGGEST} placeholder="Describe the task…"></textarea>
       <button id="ns-go" class="wide">Start</button>
       <p class="muted small">Runs Claude Code on ${esc(w.window)}. You approve each sensitive action here.</p>
     </section>`;
